@@ -21,6 +21,8 @@ OS shortcut → Electron main → local Vite/React renderer → docked panels
 
 ## Live Agents
 
+`plan` is the separate **Tasks** tab. It subscribes to the active prompt only, without reading worker logs, queued prompts, mission data or historical checklists. The chat context asks for a fresh `todo_list` on multi-step requests, including worker chains. A read of the runtime’s session-wide list cannot seed this view. Only IDs from a matched, successful write in this turn are admitted; merge responses can contain unrelated earlier IDs. Reject stale revisions. For a CLI result capped at 5,000 characters, use only the paired, validated input with an explicit success flag. A finished turn does not save the plan in the activity history.
+
 The saved dock ID `tasks` now opens `Agents.jsx`. The old schedule controls have their own `schedules` ID. `src/agent-monitor.mjs` exposes a renderer-local snapshot via `useSyncExternalStore`, so opening the panel during a turn or moving it doesn’t start a second queue or poller. `PromptQueue.jsx` publishes the active slot and pending prompts for the selected conversation, never the composer draft. `worker-inbox.mjs` publishes only verified dispatches; the monitor filters them by project, not by chat. A worker awaiting its report is not shown as running. The panel does not inspect OS command lines or stop processes.
 
 `src/turn-activity.mjs` accepts public `todo_list` steps on successful tool completion. A structured result supplies the list; on streams without an output field the matching call’s validated labels and statuses are used, including merge-by-ID updates. Cancelled items are omitted. This is a count of reported steps, not an estimate. If no plan is available, show the recent public actions and an indeterminate indicator. Plan labels and timers are transient; neither the project checklist nor saved history receives a copy of the plan.
@@ -32,6 +34,10 @@ The saved dock ID `tasks` now opens `Agents.jsx`. The old schedule controls have
 `src/reviews.js` starts a comparison per turn and per verified worker receipt. `electron/git-review.cjs` compares the initial checkout with the workspace as it exists when the reply or report is observed. This captures staged changes, commits made during the interval, deletions and untracked files in the project or its immediate child repositories. It does not identify the author: concurrent edits can be included. Before-images of dirty files stay in memory. A restarted worker can still use the original commit and file metadata, but may have no patch for an initially dirty file.
 
 `src/panels/Review.jsx` renders the collapsible activity, file summary and docked **Git diff** tab. Cached reviews are scoped to the project and run ID. A missing or expired review is never replaced by the current checkout; **Working tree** is a separate action. See [local data](data.md).
+
+## Usage pricing
+
+`src/panels/usage-prices.mjs` downloads the public models.dev index on demand without credentials, referrer, usage data or model IDs. `usageCatalog` in local settings stores only matching USD-per-million rates and their retrieval time. A failed request keeps prior rates. `usage-data.mjs` applies explicit `usageRates` fields over catalog fields without altering recorded amounts. It requires rates for all used buckets and separates subscription equivalents from spend. No inferred per-call context tiers, private discounts or request fees are included.
 
 ## Extending the app
 

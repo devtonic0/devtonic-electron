@@ -28,7 +28,7 @@ import Help from "./panels/Help.jsx";
 import Processes from "./panels/Processes.jsx";
 import Workers, { openWorker } from "./panels/Workers.jsx";
 import Servers from "./panels/Servers.jsx";
-import Agents from './panels/Agents.jsx';
+import Agents, { CurrentTasks } from './panels/Agents.jsx';
 import Schedules from './panels/Schedules.jsx';
 import { agentMonitor } from './agent-monitor.mjs';
 import Autosetup from "./panels/Autosetup.jsx";
@@ -50,6 +50,7 @@ const TABS = {
   usage: { id: "usage", title: "◔ Usage", content: <Usage />, closable: true },
   // Keep the saved dock ID so existing split layouts reopen in place.
   tasks: { id: "tasks", title: "⚡ Agents", content: <Agents />, closable: true },
+  plan: { id: "plan", title: "✓ Tasks", content: <CurrentTasks />, closable: true },
   schedules: { id: "schedules", title: "📅 Schedules", content: <Schedules />, closable: true },
   workers: { id: "workers", title: "⚙ Workers", content: <Workers />, closable: true },
   procs: { id: "procs", title: "⚙ Processes", content: <Processes />, closable: true },
@@ -352,6 +353,7 @@ export default function App() {
   }
 
   function trackPanels(layout, id, direction) {
+    if (direction === 'remove') bus.emit('tab-closed', id);
     const visible = [];
     function visit(node) {
       if (node.activeId) visible.push(node.activeId);

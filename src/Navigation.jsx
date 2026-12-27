@@ -3,20 +3,20 @@ import { Activity, Bell, Blocks, BookOpen, Boxes, CalendarDays, ChartNoAxesCombi
   CircleHelp, CirclePlus, Database, FileCode2, FileDiff, FolderOpen, FolderSync, GitBranch, Globe,
   KeyRound, Bot, CalendarClock, Mail, MessageSquare, Moon, Network, NotebookPen, PanelLeft,
   PanelsTopLeft, RefreshCw, Search, Server, Settings2, SlidersHorizontal, SquareTerminal,
-  Sun, Users, Waypoints, Workflow, X } from 'lucide-react';
+  ListChecks, Sun, Users, Waypoints, Workflow, X } from 'lucide-react';
 import { AgentIndicator } from './panels/Agents.jsx';
 import { DragDropDiv } from 'rc-dock';
 import logo from '../assets/logo-small.png';
 import { loadSettings, saveSettings, recentProjects } from './store.js';
 
 const icons = { chat: MessageSquare, code: FileCode2, git: GitBranch, review: FileDiff, terminal: SquareTerminal,
-  tasks: Bot, schedules: CalendarClock, progress: ChartNoAxesCombined, notes: NotebookPen, map: Boxes, browser: Globe,
+  tasks: Bot, plan: ListChecks, schedules: CalendarClock, progress: ChartNoAxesCombined, notes: NotebookPen, map: Boxes, browser: Globe,
   servers: Server, database: Database, procs: Activity, config: SlidersHorizontal, secrets: KeyRound,
   workers: Users, arch: Network, features: Blocks, flow: Workflow, workspace: PanelsTopLeft,
   usage: Waypoints, notion: BookOpen, gmail: Mail, calendar: CalendarDays, alerts: Bell,
   settings: Settings2, help: CircleHelp };
 const groups = {
-  Workspace: ['chat', 'tasks', 'code', 'terminal', 'git', 'servers', 'browser'],
+  Workspace: ['chat', 'tasks', 'plan', 'code', 'terminal', 'git', 'servers', 'browser'],
   Project: ['progress', 'notes', 'map', 'database'],
   Hermes: ['config', 'usage', 'workers'],
 };
