@@ -1,8 +1,6 @@
 import { HERMES, HERMES_HOME, EXEC_ENV } from '../runtime.js';
 import React, { useCallback, useEffect, useState } from "react";
 
-// AI Tasks: scheduled cron jobs + currently-running Hermes/agent processes.
-// Cron: pause/resume/run-now/remove via `hermes cron`. Running: SIGINT via kill.
 const { execFile } = window.require("child_process");
 const path = window.require("path");
 const fs = window.require("fs");
@@ -10,22 +8,9 @@ const fs = window.require("fs");
 const JOBS_PATH = path.join(HERMES_HOME, "cron", "jobs.json");
 const OUT_DIR = path.join(HERMES_HOME, "cron", "output");
 
-const AGENT_RE = /hermes.*(?:--cli|-z |chat|--continue)|cron_run|delegated_task/i;
-
 function loadJobs() {
   try { return JSON.parse(fs.readFileSync(JOBS_PATH, "utf8")).jobs ?? []; }
   catch { return []; }
-}
-
-function fetchRunning(cb) {
-  execFile("ps", ["-eo", "pid,etime,args", "--sort=start_time", "--no-headers", "-u", window.require("os").userInfo().username],
-    { maxBuffer: 4e6 }, (_e, out) => {
-      const rows = (out || "").split("\n").filter(Boolean).map(l => {
-        const m = l.trim().match(/^(\d+)\s+(\S+)\s+(.*)$/);
-        return m ? { pid: +m[1], time: m[2], cmd: m[3] } : null;
-      }).filter(p => p && AGENT_RE.test(p.cmd));
-      cb(rows);
-    });
 }
 
 function lastOutput(id) {
@@ -49,17 +34,14 @@ const rel = ts => {
   return `${s} ${Math.round(abs / 86400)}d`;
 };
 
-export default function Tasks() {
+export default function Schedules() {
   const [jobs, setJobs] = useState(loadJobs);
-  const [running, setRunning] = useState([]);
   const [busy, setBusy] = useState("");
   const [msg, setMsg] = useState("");
   const [expanded, setExpanded] = useState(null); // job id
-  const [tab, setTab] = useState("all"); // all|scheduled|running
 
   const refresh = useCallback(() => {
     setJobs(loadJobs());
-    fetchRunning(setRunning);
   }, []);
   useEffect(() => {
     refresh();
@@ -75,56 +57,19 @@ export default function Tasks() {
       refresh();
     });
   }
-  function killProc(pid, force) {
-    execFile("kill", [force ? "-9" : "-15", String(pid)], () => {
-      setMsg(`sent ${force ? "SIGKILL" : "SIGINT"} to ${pid}`);
-      setTimeout(refresh, 500);
-    });
-  }
 
   const scheduled = jobs.filter(j => j.enabled || j.state === "running");
   const paused = jobs.filter(j => !j.enabled && j.state !== "running");
-  const showSched = tab !== "running";
-  const showRun = tab !== "scheduled";
 
   return (
     <div className="panel-body">
       <div className="db-head">
-        <button className={`cfg-tool ${tab === "all" ? "on" : ""}`} onClick={() => setTab("all")}>
-          <span className="cfg-tool-dot" /> all
-        </button>
-        <button className={`cfg-tool ${tab === "scheduled" ? "on" : ""}`} onClick={() => setTab("scheduled")}>
-          <span className="cfg-tool-dot" /> scheduled · {jobs.length}
-        </button>
-        <button className={`cfg-tool ${tab === "running" ? "on" : ""}`} onClick={() => setTab("running")}>
-          <span className="cfg-tool-dot" /> running · {running.length}
-        </button>
+        <strong>Scheduled jobs · {jobs.length}</strong>
         <div style={{ flex: 1 }} />
         <button className="tb-btn" onClick={refresh}>↻ refresh</button>
       </div>
       <div className="db-scroll">
-        {showRun && (
-          <>
-            <div className="git-section">running now · {running.length}</div>
-            {running.length === 0 && <div className="empty-hint">no active agent tasks</div>}
-            {running.map(p => (
-              <div key={p.pid} className="task-row live">
-                <div className="task-head">
-                  <span className="task-dot busy" />
-                  <span className="task-name">agent · pid {p.pid}</span>
-                  <span className="task-meta">running {p.time}</span>
-                  <div style={{ flex: 1 }} />
-                  <button className="tb-btn" title="SIGINT (graceful)" onClick={() => killProc(p.pid, false)}>stop</button>
-                  <button className="tb-btn" style={{ color: "var(--red)" }} title="SIGKILL"
-                    onClick={() => killProc(p.pid, true)}>kill</button>
-                </div>
-                <div className="task-cmd" title={p.cmd}>{p.cmd}</div>
-              </div>
-            ))}
-          </>
-        )}
-
-        {showSched && scheduled.length > 0 && (
+        {scheduled.length > 0 && (
           <>
             <div className="git-section">active schedules · {scheduled.length}</div>
             {scheduled.map(j => <Job key={j.id} job={j} expanded={expanded === j.id}
@@ -132,7 +77,7 @@ export default function Tasks() {
               onCron={cronCmd} busy={busy} />)}
           </>
         )}
-        {showSched && paused.length > 0 && (
+        {paused.length > 0 && (
           <>
             <div className="git-section">paused · {paused.length}</div>
             {paused.map(j => <Job key={j.id} job={j} expanded={expanded === j.id}
@@ -140,7 +85,7 @@ export default function Tasks() {
               onCron={cronCmd} busy={busy} />)}
           </>
         )}
-        {showSched && jobs.length === 0 && <div className="empty-hint">no scheduled jobs · <code>hermes cron create …</code></div>}
+        {jobs.length === 0 && <div className="empty-hint">no scheduled jobs · <code>hermes cron create …</code></div>}
       </div>
       <div className="db-foot">
         <span>auto-refreshes 4s · cron via <code>hermes cron</code></span>

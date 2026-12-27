@@ -28,7 +28,9 @@ import Help from "./panels/Help.jsx";
 import Processes from "./panels/Processes.jsx";
 import Workers, { openWorker } from "./panels/Workers.jsx";
 import Servers from "./panels/Servers.jsx";
-import Tasks from "./panels/Tasks.jsx";
+import Agents from './panels/Agents.jsx';
+import Schedules from './panels/Schedules.jsx';
+import { agentMonitor } from './agent-monitor.mjs';
 import Autosetup from "./panels/Autosetup.jsx";
 import Notion from "./panels/Notion.jsx";
 import Alerts from "./panels/Alerts.jsx";
@@ -46,7 +48,9 @@ const { ipcRenderer } = window.require("electron");
 const TABS = {
   chat: { id: "chat", title: "⚡ Hermes", content: <Chat />, closable: true },
   usage: { id: "usage", title: "◔ Usage", content: <Usage />, closable: true },
-  tasks: { id: "tasks", title: "⚡ Tasks", content: <Tasks />, closable: true },
+  // Keep the saved dock ID so existing split layouts reopen in place.
+  tasks: { id: "tasks", title: "⚡ Agents", content: <Agents />, closable: true },
+  schedules: { id: "schedules", title: "📅 Schedules", content: <Schedules />, closable: true },
   workers: { id: "workers", title: "⚙ Workers", content: <Workers />, closable: true },
   procs: { id: "procs", title: "⚙ Processes", content: <Processes />, closable: true },
   servers: { id: "servers", title: "🚀 Servers", content: <Servers />, closable: true },
@@ -214,6 +218,7 @@ export default function App() {
     const inbox = createWorkerInbox({
       fs: window.require('fs'), path,
       directory: path.join(HERMES_HOME, 'fix-workers'),
+      onActivity: agentMonitor.publishWorkers,
       load: loadSettings, save: saveSettings, deliver: deliverWorker, beginReview: beginWorkerReview,
       alive(pid) { try { process.kill(pid, 0); return true; } catch { return false; } },
       notify: (id, status, text) => notify({ title: `${id} ${status}`, body: text.slice(0, 140),

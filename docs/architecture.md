@@ -19,6 +19,12 @@ OS shortcut → Electron main → local Vite/React renderer → docked panels
 - `src/panels/Setup.jsx` guides first use; provider configuration and project initialization are separate. Setup never needs a key in a prompt.
 - `src/workspace-archive.mjs` maps stable archive names to explicitly selected destinations. No raw archive is extracted directly into the user's home.
 
+## Live Agents
+
+The saved dock ID `tasks` now opens `Agents.jsx`. The old schedule controls have their own `schedules` ID. `src/agent-monitor.mjs` exposes a renderer-local snapshot via `useSyncExternalStore`, so opening the panel during a turn or moving it doesn’t start a second queue or poller. `PromptQueue.jsx` publishes the active slot and pending prompts for the selected conversation, never the composer draft. `worker-inbox.mjs` publishes only verified dispatches; the monitor filters them by project, not by chat. A worker awaiting its report is not shown as running. The panel does not inspect OS command lines or stop processes.
+
+`src/turn-activity.mjs` accepts public `todo_list` steps on successful tool completion. A structured result supplies the list; on streams without an output field the matching call’s validated labels and statuses are used, including merge-by-ID updates. Cancelled items are omitted. This is a count of reported steps, not an estimate. If no plan is available, show the recent public actions and an indeterminate indicator. Plan labels and timers are transient; neither the project checklist nor saved history receives a copy of the plan.
+
 ## Activity and Git diff
 
 `src/turn-activity.mjs` pairs tool calls and outcomes by call ID. Complete public text before a CLI tool boundary becomes commentary. The answer is delivered independently, without waiting for Git. Private channels, raw inputs and output logs do not belong in the activity history.

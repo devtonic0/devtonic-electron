@@ -2,12 +2,24 @@ import { redactSecretText } from './secret-requests.mjs';
 
 // A worker can outlive its launching turn, its panel and the whole application.
 // Pair the dispatch receipt with the runner's identity; IDs alone are reusable.
-export function createWorkerInbox({ directory, fs, path, load, save, deliver, notify, alive, beginReview, now = Date.now }) {
+export function createWorkerInbox({ directory, fs, path, load, save, deliver, notify, alive, beginReview, onActivity, now = Date.now }) {
   const initial = load();
   const pending = initial.pendingWorkers ?? {};
   const seen = initial.workerReportsSeen ?? {};
   let firstInstall = !initial.workerReportsSeen;
   const missingSince = new Map();
+  // Status is transient. Do not persist process state or revive a stale
+  // 'running' badge on restart before checking the worker's identity.
+  const status = new WeakMap();
+  function publish() {
+    if (!onActivity) return;
+    const rows = [];
+    for (const [id, run] of Object.entries(pending)) {
+      if (!status.has(run) || run.warned) continue;
+      rows.push({ id, root:run.target.root, startedAt:run.start ? run.start * 1000 : null, status:status.get(run) });
+    }
+    onActivity(rows);
+  }
   const validId = id => typeof id === 'string' && /^[\w-][\w.-]*$/.test(id) && !Object.hasOwn(Object.prototype, id);
   function read(id, file) {
     try { return fs.readFileSync(path.join(directory, id, file), 'utf8').trim(); }
@@ -23,16 +35,23 @@ export function createWorkerInbox({ directory, fs, path, load, save, deliver, no
     missingSince.delete(id);
     deliver(target, { who: 'worker', workerId: id, status: 'started',
       text: `Started ${id} in the background. Its result will appear in this chat.` }, snapshot());
+    status.set(pending[id], 'Starting');
+    publish();
   }
 
   function checkMissing(id, run) {
     if (!run || run.warned) return;
-    if (read(id, 'state') === 'running' && alive(run.pid)) {
+    const matches = Number(read(id, 'worker.pid')) === run.pid &&
+      (!run.start || run.start === Number(read(id, 'started')));
+    if (matches && read(id, 'state') === 'running' && alive(run.pid)) {
+      status.set(run, run.start ? 'Running' : 'Starting');
       missingSince.delete(id);
       return;
     }
     // The runner sets done before it scans git and writes the report. A late
     // report should still reach the same thread after this warning.
+    if (matches) status.set(run, run.start ? 'Awaiting report' : 'Starting');
+    else status.delete(run);
     if (!missingSince.has(id)) missingSince.set(id, now());
     if (now() - missingSince.get(id) < 15000) return;
     run.warned = true;
@@ -106,6 +125,7 @@ export function createWorkerInbox({ directory, fs, path, load, save, deliver, no
     }
     if (changed) save(snapshot());
     firstInstall = false;
+    publish();
   }
   return { started, poll };
 }

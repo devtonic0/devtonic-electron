@@ -26,6 +26,16 @@ Select a project you trust. Use an existing Hermes installation, opt in to the g
 - **Review changes.** Expand a file summary or select **Git diff** on a reply or worker report. The review tab can show all files or filter to one. A review compares the workspace at two points in time; other edits made during that interval can appear too. **Working tree** shows current changes separately.
 - **Explore and track.** Search the import map and open files in Code. Filter or sort Progress without changing the saved order. Usage reads the selected profile's recorded activity. Secrets shows the destination before you save; saving does not resubmit a prompt.
 
+## Follow live work in Agents
+
+Open **Agents** next to Hermes in the sidebar. The top card follows the current chat: the prompt, elapsed time, what Hermes is doing and which messages are waiting. A check marks a finished step, a spinning ring marks work in progress and a dotted ring marks a pending step. With a reported plan, the bar counts completed steps. Without one, the panel shows recent activity without guessing a percentage. Motion respects your system’s reduced-motion setting.
+
+- **Open chat** returns to the composer to stop the turn or manage queued prompts. A paused queue stays put until you resume it.
+- **Background workers** lists verified dispatches for this project, even from another chat. Select a worker for details. Finished runs leave the panel; their reports stay in the original chat.
+- **Schedules** opens recurring jobs. **Progress** still holds the project checklist. Existing layouts keep the former Tasks tab in place under its new name.
+
+![Agents showing a live three-step plan and one queued follow-up in an isolated test project](docs/images/agents.png)
+
 ## Send a follow-up
 
 | Action | Control |
