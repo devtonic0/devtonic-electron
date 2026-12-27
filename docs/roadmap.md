@@ -2,6 +2,7 @@
 
 **Desktop now:** keep a stable Electron application for dockable project work, guided setup, chat, navigation, task tracking and integrations. The priority is dependable communication: starting a worker, finishing a worker and verifying its output are different states.
 
+- [x] Find provider prices in Usage, recalculate estimates locally and separate subscription comparisons from spend.
 - [x] Replace Tasks with live Agents: show the current prompt, reported plan steps, pending follow-ups and verified project workers. Keep cron controls in Schedules.
 - [x] Queue follow-ups, interrupt with a priority prompt, remove queued items and resume after a stop.
 - [x] Stream public progress and edits, then collapse the activity. Open file-by-file Git diffs from replies and worker reports.
