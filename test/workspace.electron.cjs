@@ -330,10 +330,11 @@ async function check() {
     model.querySelector('form').requestSubmit();
   })()`);
   const reopenUsage = async () => {
-    await click(`${tab('usage')} .dock-tab-close-btn`);
-    await until(`!document.querySelector('.dt-usage')`, 'Usage unmounted');
-    await click('[data-panel=usage]');
+    await js(`document.querySelector(${JSON.stringify(tab('usage') + ' .dock-tab-close-btn')}).click()`);
+    await until(`!document.querySelector('.dt-usage')`, 'Usage closed');
+    await js(`document.querySelector('[data-panel=usage]').click()`);
     await until(`document.querySelectorAll('.du-model').length === 2`, 'Usage reopened');
+    assert.equal(await js(`document.querySelector('.du-find').disabled`), false, 'closed lookup no longer owns the button');
   };
   await js(`(() => {
     const original = window.fetch;
