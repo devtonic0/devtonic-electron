@@ -26,6 +26,12 @@ Select a project you trust. Use an existing Hermes installation, opt in to the g
 - **Review changes.** Expand a file summary or select **Git diff** on a reply or worker report. The review tab can show all files or filter to one. A review compares the workspace at two points in time; other edits made during that interval can appear too. **Working tree** shows current changes separately.
 - **Explore and track.** Search the import map and open files in Code. Filter or sort Progress without changing the saved order. Usage reads the selected profile's recorded activity. Secrets shows the destination before you save; saving does not resubmit a prompt.
 
+## Find model prices
+
+Open **Usage → Find prices**. The app downloads the public models.dev catalog and matches provider and model IDs locally. It refreshes estimates for the last 30 days, including separate cache reads and writes. Choose a period to see totals, daily values and individual models. Edit manual rates below a model; clear a field to use the listed rate again.
+
+Hermes amounts win over estimates. Subscription usage such as OpenAI Codex stays **Included**. Its **API equivalent** is a comparison, not a bill, and does not count toward daily alerts. List prices are current base rates, not historical invoices or long-context tiers. Missing amounts remain unknown, not free.
+
 ## Follow live work in Agents
 
 Choose **Tasks** under Agents, or **View tasks** on a running plan, to focus on just this prompt. For multi-step work or a worker chain, the agent is asked to create a fresh checklist and update it as it verifies each step. Pending steps pulse, active steps spin and completed steps get a check. The list clears at the end of the turn, including after Stop. Queued prompts and background workers stay in **Agents**. The project backlog stays in **Progress**. If no checklist is reported, Tasks stays empty rather than guessing from tool calls.

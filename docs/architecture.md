@@ -35,6 +35,10 @@ The saved dock ID `tasks` now opens `Agents.jsx`. The old schedule controls have
 
 `src/panels/Review.jsx` renders the collapsible activity, file summary and docked **Git diff** tab. Cached reviews are scoped to the project and run ID. A missing or expired review is never replaced by the current checkout; **Working tree** is a separate action. See [local data](data.md).
 
+## Usage pricing
+
+`src/panels/usage-prices.mjs` downloads the public models.dev index on demand without credentials, referrer, usage data or model IDs. `usageCatalog` in local settings stores only matching USD-per-million rates and their retrieval time. A failed request keeps prior rates. `usage-data.mjs` applies explicit `usageRates` fields over catalog fields without altering recorded amounts. It requires rates for all used buckets and separates subscription equivalents from spend. No inferred per-call context tiers, private discounts or request fees are included.
+
 ## Extending the app
 
 Give a panel a stable tab ID in `App.jsx`. Make project changes invalidate old state, cancel subscriptions on unmount and keep long-running delivery outside ephemeral components. Separate parsing and state transitions into testable modules. Send tool arguments as arrays rather than shell strings. Do not put secrets into bus notifications, terminal command arguments, logs or tracker fields.
