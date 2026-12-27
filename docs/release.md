@@ -1,0 +1,20 @@
+## Devtonic 1.1.2
+
+The desktop workspace brings chat, the editor, Git and project tools together. First launch offers a verified Hermes installation or a local workspace without AI.
+
+- Queue follow-ups with Enter. To interrupt the foreground turn and run a priority prompt first, use Ctrl+Enter (⌘+Enter on Mac). The queue waits for the running turn to end. Stop pauses pending messages. Detached workers are separate.
+- Follow edits in the activity list. Open **Git diff** on a reply or worker report to inspect its saved changes by file.
+- Move a tab, a whole pane or a sidebar tool using the drop preview. You can undo a move without losing an unsent draft.
+- Filter tasks, inspect file dependencies, check usage and save requested credentials to the displayed destination without replaying a task.
+
+If upgrading from 1.1.0 or 1.1.1, save your work, quit Devtonic and open it again after installing. This build includes foreground gateway cancellation and prevents a second submission when an initialized session later returns a missing-session error.
+
+## Packages
+
+- **Windows x64** — use the interactive Setup.exe installer.
+- **Linux x64** — choose the Debian package or portable AppImage.
+- **macOS** — use arm64 on Apple silicon or x64 on Intel.
+
+The Windows binary has no publisher certificate. Mac builds are ad-hoc signed, not Developer ID signed or notarized. Check `SHA256SUMS` before opening. If your operating system blocks an installer, use the [source instructions](https://github.com/devtonic0/devtonic-electron/blob/main/docs/setup.md) instead of disabling security protections.
+
+The installers include the app, not a model subscription. Runtime setup needs network access and Git; provider access is configured separately. Open only projects you trust. Command-line utilities and some monitoring panels vary by OS.

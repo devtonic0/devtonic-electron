@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; worker-src 'self' blob:; connect-src 'self' https: http://127.0.0.1:* http://localhost:*" />
+    <title>Devtonic</title>
+    <link rel="stylesheet" href="./src/styles.css" />
+    <style>
+      /* Splash: visible until React mounts and replaces #root. */
+      #devtonic-splash {
+        position: fixed; inset: 0;
+        display: flex; flex-direction: column;
+        align-items: center; justify-content: center;
+        background: #101116; color: #eceef4;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        z-index: 999;
+      }
+      #devtonic-splash .brand {
+        font-size: 26px; letter-spacing: -0.04em; font-weight: 600;
+        color: #eceef4; margin-bottom: 20px;
+      }
+      #devtonic-splash .ring {
+        width: 24px; height: 24px; border-radius: 50%;
+        border: 3px solid rgba(125,211,252,0.15);
+        border-top-color: #a9afff;
+        animation: dt-spin 0.9s linear infinite;
+      }
+      #devtonic-splash .msg {
+        margin-top: 16px; font-size: 12px; color: #6b7280;
+        text-transform: uppercase; letter-spacing: 0.2em;
+      }
+      @keyframes dt-spin { to { transform: rotate(360deg); } }
+    </style>
+  </head>
+  <body>
+    <div id="devtonic-splash">
+      <div class="brand">Devtonic</div>
+      <div class="ring"></div>
+    </div>
+    <div id="root"></div>
+    <script type="module" src="./src/main.jsx"></script>
+  </body>
+</html>
