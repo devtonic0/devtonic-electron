@@ -1,11 +1,10 @@
 const { interruptChat } = require('./chat-interrupt.cjs');
 const { createHash } = require('node:crypto');
-const { execFile, spawn } = require('node:child_process');
+const { spawn } = require('node:child_process');
 const { existsSync, statSync, accessSync, constants } = require('node:fs');
 const { mkdtemp, writeFile, rm } = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
-const { promisify } = require('node:util');
 
 // Hermes Agent v1.1.1: pin both the bootstrap script and the source it checks out.
 const revision = '4f19896848cf7d09d934ec99c12f1c2e6c7de6ec';
@@ -13,10 +12,13 @@ function installSpec(platform) {
   if (!['linux', 'darwin', 'win32'].includes(platform)) throw Error('Unsupported operating system');
   const win = platform === 'win32';
   const name = win ? 'install.ps1' : 'install.sh';
-  return { name, url: `https://raw.githubusercontent.com/NousResearch/hermes-agent/${revision}/scripts/${name}`,
+  return { name, revision, url: `https://raw.githubusercontent.com/NousResearch/hermes-agent/${revision}/scripts/${name}`,
     sha256: win ? '7fb084a41f4cae4cbe215204815178b5ebac12482643c7105d1bc43c1439bcec'
       : '4ce214a9ab9b862c1c950f2fa7fc5cb7d8da4e62fae82e3f775e82ce8ed0265c',
     command: win ? 'powershell.exe' : '/bin/bash',
+    // A pwsh parent (including Actions) can leave Windows PowerShell 5.1
+    // unable to load Get-FileHash. Let it rebuild its own module search path.
+    env: parent => win ? Object.fromEntries(Object.entries(parent).filter(([key]) => key.toLowerCase() !== 'psmodulepath')) : parent,
     args: file => win
       ? ['-NoLogo','-NoProfile','-NonInteractive','-ExecutionPolicy','RemoteSigned','-File',file,'-NonInteractive','-Commit',revision,'-SkipBrowser','-SkipComputerUse','-NoGatewayService']
       : [file,'--non-interactive','--commit',revision,'--skip-browser','--skip-computer-use','--no-gateway-service'],
@@ -37,18 +39,17 @@ async function resolveRuntime() {
     available(file) { try { accessSync(file, constants.X_OK); return statSync(file).isFile(); } catch { return false; } },
   });
 }
-async function probe() {
+async function probe(timeout = 25000) {
   const { cli } = await resolveRuntime();
   try {
-    await promisify(execFile)(cli, ['--version'], { timeout: 25000, windowsHide: true, cwd: os.homedir() });
+    await run(cli, ['--version'], { timeout });
     return true;
   } catch { return false; }
 }
-function run(command, args) {
+function run(command, args, { env, timeout } = {}) {
   return new Promise((resolve, reject) => {
-    // Installer logs can include local paths, URLs and environment diagnostics.
-    // Do not pass them to the renderer or retain them in chat history.
-    const child = spawn(command, args, { cwd: os.homedir(), windowsHide: true, stdio: 'ignore' });
+    // No interactive input, and no installer or CLI output in the renderer or logs.
+    const child = spawn(command, args, { cwd: os.homedir(), windowsHide: true, stdio: 'ignore', env, timeout, killSignal: 'SIGKILL' });
     child.once('error', () => reject(Error('Could not start the system installer. Check PowerShell or Bash.')));
     child.once('close', code => code === 0 ? resolve() : reject(Error(`Hermes installer stopped (exit ${code}). Check Git, network connectivity and script permissions.`)));
   });
@@ -62,9 +63,11 @@ async function installRuntime({spec, notify, probe, run, fetch}) {
     const file = path.join(dir, spec.name);
     await writeFile(file, bytes, { mode: 0o600, flag: 'wx' });
     notify('Installing Hermes, Python and runtime dependencies…');
-    await run(spec.command, spec.args(file));
+    await run(spec.command, spec.args(file), { env: spec.env(process.env) });
     notify('Checking the installed launcher…');
-    if (!(await probe())) throw Error('Could not verify the Hermes launcher. Check the installation before continuing.');
+    // On a fresh source install, v1.1.1's --version synchronously checks GitHub
+    // for updates (two API requests and up to 60s for git ls-remote).
+    if (!(await probe(90000))) throw Error('Could not verify the Hermes launcher. Check the installation before continuing.');
   } finally { await rm(dir, { recursive: true, force: true }); }
 }
 
@@ -89,4 +92,4 @@ function registerRuntime(ipcMain, getWindow) {
     } finally { installing = false; }
   });
 }
-module.exports = { installSpec, verifiedDownload, installRuntime, registerRuntime, probe, run };
+module.exports = { installSpec, verifiedDownload, installRuntime, registerRuntime, resolveRuntime, probe, run };

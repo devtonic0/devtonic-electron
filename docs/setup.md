@@ -21,6 +21,8 @@ Windows packages are unsigned; macOS uses local ad-hoc signatures, not Apple not
 3. **Set up provider.** In Config, choose a provider, choose a model, then configure the provider's account or API key. Use a separate model provider account or a compatible local setup. Read the provider's terms and costs. Never paste credentials into the chat composer. Follow any restart prompt.
 4. **Open project.** Select a trusted folder, not your home directory. For a new project you can skip the AI scan and start with an empty tracker. If you run the scan, the agent can read code and send relevant content to the selected provider. Open Progress to add a task, or start a small chat to check connectivity.
 
+The first launcher check after installation can take up to 90 seconds because `hermes --version` also checks for updates. If verification times out, use **Check again** before attempting a repair. On Windows, setup lets Windows PowerShell load its own modules even when launched from PowerShell 7. You don't need to change your shell settings.
+
 To revisit setup: **Settings → re-run setup wizard**. Installing Devtonic does not require a GitHub account. Git and the GitHub CLI are separate tools for repository workflows.
 
 ### Non-default installations
