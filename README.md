@@ -1,0 +1,45 @@
+# Devtonic Desktop
+
+An Electron workspace for working with [Hermes Agent](https://github.com/NousResearch/hermes-agent) on a local project. Keep the conversation, editor, terminal and Git review side by side. The [browser edition](https://github.com/devtonic0/devtonic-web) is a separate app.
+
+![A foreground reply and a completed worker each have a Git diff. The worker’s two files are open beside chat.](docs/images/worker-diff.png)
+
+## Get started
+
+For a packaged build, check [Releases](https://github.com/devtonic0/devtonic-electron/releases) for your platform. If no compatible build is available, run from source. See [Setup](docs/setup.md) for Windows, macOS and Linux requirements, signing status and first launch.
+
+From a checkout with Node 22.12+ and npm (use the version in `.nvmrc`):
+
+```sh
+npm ci
+npx --no-install install-electron
+npm test
+npm run app
+```
+
+Select a project you trust. Use an existing Hermes installation, opt in to the guided installer, or continue offline to try the editor and tracker. Configure model access separately. Devtonic runs with your account's filesystem permissions and is not a sandbox. Review [Security](SECURITY.md) and [Local data and backups](docs/data.md) before opening a project or connecting accounts.
+
+## Work in a project
+
+- **Arrange the workspace.** Use Ctrl/⌘+K to find a tool. Drag a tab to move one tool, the pane grip to move the group, or a sidebar item to place it. Preview a split at an edge, merge in the center, or reorder along a tab strip. Cancel with Escape or undo the move.
+- **Follow a turn.** Public progress messages, tool results and file edits appear in a live activity list. Completed activity folds away; expand it again to review the steps. A worker's launch notice and final report are separate from the foreground reply.
+- **Review changes.** Expand a file summary or select **Git diff** on a reply or worker report. The review tab can show all files or filter to one. A review compares the workspace at two points in time; other edits made during that interval can appear too. **Working tree** shows current changes separately.
+- **Explore and track.** Search the import map and open files in Code. Filter or sort Progress without changing the saved order. Usage reads the selected profile's recorded activity. Secrets shows the destination before you save; saving does not resubmit a prompt.
+
+## Send a follow-up
+
+| Action | Control |
+| --- | --- |
+| Send, or queue behind a running turn | Enter or **Queue** |
+| Insert a line break | Shift+Enter |
+| Stop the current turn and put a prompt first | Ctrl+Enter or ⌘+Enter, **Interrupt & send** |
+| Remove an unsent prompt | × on its queue row |
+| Stop without draining the queue | **Stop**, then **Resume queue** when ready |
+
+![An active turn with one queued follow-up, a separate draft and the interrupt and queue controls](docs/images/queue.png)
+
+The queue belongs to one project and conversation. Queued prompts are kept in memory, not sent until their turn, and discarded on exit. If a stop cannot be confirmed, check the session before resuming. Interrupting does not undo changes or stop detached workers. The screenshots use a test project and a scripted worker.
+
+## Documentation
+
+[Setup](docs/setup.md) · [Troubleshooting](docs/troubleshooting.md) · [Architecture](docs/architecture.md) · [Roadmap](docs/roadmap.md) · [Build installers](docs/releasing.md) · [Contributing](CONTRIBUTING.md) · [MIT license](LICENSE)
