@@ -1,19 +1,30 @@
 // Deliberately not a *.test.*: this installs real software on a fresh hosted runner.
 const { installRuntime, installSpec, probe, run } = require('../electron/runtime.cjs');
 const { spawn, spawnSync } = require('node:child_process');
+const { writeFileSync } = require('node:fs');
 const { homedir } = require('node:os');
-const { join } = require('node:path');
+const { join, dirname } = require('node:path');
 
 // Disposable branch diagnostic. Emit only fixed labels, never child output.
 async function diagnoseWindows(command, args) {
-  for (const host of [command, 'pwsh.exe']) {
-    for (const windowsHide of [true, false]) {
-      const check = spawnSync(host, ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command',
-        '$ErrorActionPreference="Stop"; [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)'],
-      { cwd: homedir(), windowsHide, stdio: 'ignore', timeout: 10000 });
-      console.log('Console encoding', host, 'hidden', windowsHide, 'exit', check.status);
-    }
+  const index = args.indexOf('-File') + 1;
+  const checkFile = join(dirname(args[index]), 'check.ps1');
+  writeFileSync(checkFile, `param([string]$Installer, [string]$Revision)
+$Error.Clear()
+& $Installer -Stage prerequisites -Commit $Revision -NonInteractive -SkipBrowser -SkipComputerUse -NoGatewayService -HermesHome (Join-Path $PSScriptRoot 'disposable') *> $null
+$code = $LASTEXITCODE
+foreach ($e in @($Error)) {
+  Write-Output ('position ' + [int]$e.InvocationInfo.ScriptLineNumber + ' category ' + [int]$e.CategoryInfo.Category + ' code ' + [int]$e.Exception.HResult)
+  foreach ($m in [regex]::Matches($e.ScriptStackTrace, 'install[.]ps1: line ([0-9]+)')) { Write-Output ('at ' + $m.Groups[1].Value) }
+  foreach ($marker in 'cannot find','overload','operation','progress','network','URI','user interaction','noninteractive','null','member','conversion','security','path','prompt','exception','method','invocation','directory','argument','Win32','forbidden','conflict','policy','parameter','item','connection','HTTP','timeout','unsupported','String','hash','permission','access','process','has been blocked','cannot be loaded','download') {
+    if ("$e" -match $marker) { Write-Output ('keyword ' + $marker) }
   }
+}
+exit $code`, {flag:'wx'});
+  const check = spawnSync(command, [...args.slice(0, index), checkFile, args[index], args[args.indexOf('-Commit')+1]],
+    { cwd: homedir(), windowsHide: true, timeout: 120000, encoding: 'utf8' });
+  const lines = (check.stdout || '').split(/\r?\n/).filter(line => /^(position \d+ category \d+ code -?\d+|at \d+|keyword [a-zA-Z ]{1,24})$/.test(line));
+  console.log('Prerequisite result:', check.status, lines.slice(0, 50).join(', '));
   const markers = [
     ['git-start', /installing git/i], ['git-ready', /prerequisites ok/i], ['pinned-checkout', /checking out/i],
     ['download', /failed to download|webrequest/i], ['integrity', /digest mismatch/i],
@@ -25,7 +36,7 @@ async function diagnoseWindows(command, args) {
     ['products', /Building the hermes command/i], ['ambiguous', /ambiguous/i], ['method', /method invocation failed/i],
   ];
   return new Promise((resolve, reject) => {
-    const proc = spawn(command, args, { cwd: homedir(), windowsHide: true, stdio: ['ignore','pipe','pipe'] });
+    const proc = spawn('pwsh.exe', args, { cwd: homedir(), windowsHide: true, stdio: ['ignore','pipe','pipe'] });
     const seen = new Set();
     for (const stream of [proc.stdout, proc.stderr]) stream.on('data', bytes => {
       for (const [label, match] of markers) if (match.test(bytes.toString())) seen.add(label);
