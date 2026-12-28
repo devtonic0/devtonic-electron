@@ -115,7 +115,10 @@ test('Windows registration and compiled removal list match the builder configura
   assert.ok(helper.includes(`$guid = '${build.nsis.guid}'`));
   assert.equal(build.nsis.perMachine, false);
   assert.equal(build.nsis.oneClick, false);
-  assert.ok(nsis.includes(`!include "\${PROJECT_DIR}/${build.directories.output}/windows-remove.nsh"`));
+  const include = nsis.match(/!include "([^"]*windows-remove\.nsh)"/)[1];
+  const project = 'D:\\a\\Devtonic Desktop';
+  assert.equal(include.replace('${PROJECT_DIR}', project),
+    path.win32.join(project, build.directories.output, 'windows-remove.nsh'));
   assert.doesNotMatch(nsis, /RMDir\s+\/r|KillProcess|taskkill/i);
   for (const key of ['InventorySHA256', 'UninstallerSHA256']) {
     assert.ok(nsis.includes(`\"\${INSTALL_REGISTRY_KEY}\" ${key} `));

@@ -197,7 +197,7 @@
 !macro customRemoveFiles
   SetOutPath $TEMP
   !insertmacro checkOwnedDirectory "$INSTDIR"
-  !include "${PROJECT_DIR}/release/windows-remove.nsh"
+  !include "${PROJECT_DIR}\release\windows-remove.nsh"
   RMDir "$INSTDIR"
   ClearErrors
 !macroend
