@@ -37,6 +37,22 @@ test('only the running, user-owned AppImage is replaced, atomically and executab
   assert.equal(handoff(update, location), false, 'a replacement image is not the copy we launched');
 });
 
+test('AppImage refuses a world or group writable installation directory', t => {
+  const update = setup(t, '1.1.5-Linux-x86_64.AppImage');
+  const root = path.dirname(update.file);
+  const folder = path.join(root, 'apps');
+  fs.mkdirSync(folder);
+  const target = path.join(folder, 'Devtonic.AppImage');
+  fs.writeFileSync(target, image, {mode:0o755});
+  const where = {platform:'linux', image:target, appDir:root, executable:path.join(root, 'devtonic'), original:captureImage(target)};
+  fs.chmodSync(folder, 0o777);
+  assert.equal(handoff(update, where), false);
+  fs.chmodSync(folder, 0o775);
+  assert.equal(handoff(update, where), false);
+  assert.equal(captureImage(target), where.original);
+  assert.deepEqual(fs.readdirSync(folder), ['Devtonic.AppImage']);
+});
+
 test('installed builds invoke only a bundled helper with literal arguments after quit', t => {
   const update = setup(t, '1.1.5-Linux-amd64.deb');
   update.current = '1.1.4';
@@ -46,7 +62,10 @@ test('installed builds invoke only a bundled helper with literal arguments after
   const where = {platform:'linux', resources:'/opt/Devtonic/resources', image:'', executable:'/opt/Devtonic/devtonic'};
   assert.equal(handoff({...update, sha256:'bad'}, where, run), false);
   assert.equal(handoff(update, {...where, resources:'/elsewhere'}, run), false);
-  assert.equal(handoff(update, where, run), true);
+  process.env.DEVTONIC_UNRELATED_FIXTURE = 'not-for-the-installer';
+  try { assert.equal(handoff(update, where, run), true); }
+  finally { delete process.env.DEVTONIC_UNRELATED_FIXTURE; }
+  assert.ok(!('DEVTONIC_UNRELATED_FIXTURE' in calls[0][2].env));
   assert.equal(calls.length, 1);
   assert.deepEqual(calls[0].slice(0,2), ['/bin/sh', ['/opt/Devtonic/resources/install-update.sh', String(process.pid), update.file, update.sha256, update.current, update.feed]]);
   assert.equal(calls[0][2].detached, true);

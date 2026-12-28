@@ -15,9 +15,11 @@ When upgrading, save your work, quit Devtonic and open it again after installing
 
 ## Packages
 
-- **Windows x64** — use the interactive Setup.exe installer.
-- **Linux x64** — choose the Debian package or portable AppImage.
+- **Windows x64** — use Setup.exe and a dedicated per-user folder. If Setup detects an older installation without a file inventory, **move any personal files out of that installation folder first**, then uninstall the old copy manually and run Setup again. Older uninstallers can delete the whole directory. Automatic upgrades refuse a mismatched installation or unrelated files.
+- **Linux x64** — choose the Debian package or portable AppImage. Keep the AppImage in a directory only you can write to.
 - **macOS** — use arm64 on Apple silicon or x64 on Intel.
+
+If an upgrade is interrupted, the old version will not keep launching the same installer on quit. Choose **Check now** to try again. Close all copies first, including ones open in other user accounts on a shared installation.
 
 The Windows binary has no publisher certificate. Mac builds are ad-hoc signed, not Developer ID signed or notarized. Check `SHA256SUMS` before opening. If your operating system blocks an installer, use the [source instructions](https://github.com/devtonic0/devtonic-electron/blob/main/docs/setup.md) instead of disabling security protections.
 

@@ -90,7 +90,15 @@ jobs:
           touch "$app/old-build"
           dmg=("$PWD"/release/Devtonic-*-macOS-arm64.dmg)
           digest=$(shasum -a 256 < "${dmg[0]}")
-          /bin/sh "$app/Contents/Resources/install-update.sh" 2147483647 "${dmg[0]}" "${digest%% *}" "$(node -p 'require("./package.json").version')"
+          version=$(node -p 'require("./package.json").version')
+          exec 9< "$app/Contents/Info.plist"
+          "$app/Contents/Resources/install-update-mac" --shared <&9
+          if /bin/sh "$app/Contents/Resources/install-update.sh" 2147483647 "${dmg[0]}" "${digest%% *}" "$version"; then
+            echo 'Replaced a running copy'; exit 1
+          fi
+          test -e "$app/old-build"
+          exec 9<&-
+          /bin/sh "$app/Contents/Resources/install-update.sh" 2147483647 "${dmg[0]}" "${digest%% *}" "$version"
           test ! -e "$app/old-build"
           test -x "$app/Contents/MacOS/Devtonic"
       - name: Exercise NSIS and the installed Windows updater
@@ -100,15 +108,93 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $app = Join-Path $env:RUNNER_TEMP 'Installed Devtonic'
           $exe = (Get-Item 'release/Devtonic-*-Setup.exe').FullName
-          $setup = Start-Process $exe -ArgumentList ('/S /D=' + $app) -PassThru -Wait
+          $setup = Start-Process $exe -ArgumentList ('/S /currentuser /D=' + $app) -PassThru -Wait
           if ($setup.ExitCode -ne 0) { throw 'Install failed' }
           $helper = Join-Path $app 'resources/install-update.ps1'
           $hash = (Get-FileHash -Algorithm SHA256 $exe).Hash.ToLowerInvariant()
-          $version = (Get-Content -Raw package.json | ConvertFrom-Json).version
-          Remove-Item -LiteralPath "$app\resources\app.asar"
+          $pkg = Get-Content -Raw package.json | ConvertFrom-Json
+          $version = $pkg.version
+          $guid = $pkg.build.nsis.guid
+          $install = "HKCU:\Software\$guid"
+          $remove = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\$guid"
+          $archive = "$app\resources\app.asar"
+          $original = (Get-FileHash -LiteralPath $archive).Hash
+          $note = "$app\resources\my project.txt"
+          Remove-Item -LiteralPath $archive
           Remove-Item Env:PSModulePath -ErrorAction SilentlyContinue
+          $PSNativeCommandUseErrorActionPreference = $false
+          function Expect-Refusal($reason) {
+            powershell.exe -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File $helper 2147483647 $exe $hash $version
+            if ($LASTEXITCODE -ne 1 -or (Test-Path -LiteralPath $archive) -or !(Test-Path -LiteralPath $helper)) {
+              throw "Unsafe update: $reason"
+            }
+          }
+          Set-Content -LiteralPath $note -Value 'keep me' -NoNewline
+          Expect-Refusal 'unrelated nested file'
+          # Run Setup directly (no --updated or helper). A legacy registration
+          # must not launch its uninstaller, even when /D looks correct.
+          foreach ($name in 'InventorySHA256', 'UninstallerSHA256') {
+            $saved = Get-ItemPropertyValue -LiteralPath $install -Name $name
+            try {
+              Remove-ItemProperty -LiteralPath $install -Name $name
+              $blocked = Start-Process $exe -ArgumentList ('/S /currentuser /D=' + $app) -PassThru -Wait
+              if ($blocked.ExitCode -ne 3 -or (Test-Path -LiteralPath $archive) -or
+                  !(Test-Path -LiteralPath $helper) -or (Get-ItemPropertyValue -LiteralPath $remove -Name DisplayVersion) -ne $version) {
+                throw "Setup did not refuse missing $name"
+              }
+            } finally {
+              Set-ItemProperty -LiteralPath $install -Name $name -Value $saved
+            }
+          }
+          if ((Get-Content -LiteralPath $note -Raw) -cne 'keep me') { throw 'User file changed' }
+          Remove-Item -LiteralPath $note
+          $other = Join-Path $env:RUNNER_TEMP 'Other Devtonic'
+          foreach ($case in @(
+            @{ key = $install; name = 'InstallLocation'; value = $other },
+            @{ key = $install; name = 'InventorySHA256'; value = 'wrong' },
+            @{ key = $install; name = 'UninstallerSHA256'; value = 'wrong' },
+            @{ key = $remove; name = 'UninstallString'; value = ('"' + $other + '\Uninstall Devtonic.exe" /currentuser') },
+            @{ key = $remove; name = 'UninstallString'; value = ('"' + $app + '\Uninstall Devtonic.exe" /allusers') },
+            @{ key = $remove; name = 'DisplayVersion'; value = '0.0.0' }
+          )) {
+            $old = Get-ItemPropertyValue -LiteralPath $case.key -Name $case.name
+            try {
+              Set-ItemProperty -LiteralPath $case.key -Name $case.name -Value $case.value
+              Expect-Refusal $case.name
+            } finally {
+              Set-ItemProperty -LiteralPath $case.key -Name $case.name -Value $old
+            }
+          }
           powershell.exe -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File $helper 2147483647 $exe $hash $version
-          if ($LASTEXITCODE -ne 0 -or !(Test-Path "$app\resources\app.asar")) { throw 'Update failed' }
+          if ($LASTEXITCODE -ne 0 -or (Get-FileHash -LiteralPath $archive).Hash -ne $original) { throw 'Update failed' }
+          if ((Get-ItemPropertyValue -LiteralPath $install -Name InstallLocation) -ne $app -or
+              (Get-ItemPropertyValue -LiteralPath $remove -Name DisplayVersion) -ne $version) { throw 'Update lost registration' }
+          # Exercise the generated uninstaller independently of the helper's preflight.
+          Set-Content -LiteralPath $note -Value 'keep me' -NoNewline
+          # app.asar sorts after the executable and uninstaller. The old
+          # uninstaller must restore both before reporting failure to Setup.
+          $inventory = "$app\resources\windows-files.txt"
+          $before = Get-Content -LiteralPath $inventory | Where-Object { !$_.EndsWith('\') } |
+            ForEach-Object { Get-FileHash -LiteralPath (Join-Path $app $_) }
+          $lock = [IO.File]::Open($archive, 'Open', 'Read', 'None')
+          try {
+            $blocked = Start-Process $exe -ArgumentList ('/S /currentuser /D=' + $app) -PassThru -Wait
+          } finally {
+            $lock.Dispose()
+          }
+          if ($blocked.ExitCode -ne 2 -or (Test-Path -LiteralPath "$app\.devtonic-rollback") -or
+              (Get-ItemPropertyValue -LiteralPath $install -Name InstallLocation) -ne $app -or
+              (Get-ItemPropertyValue -LiteralPath $remove -Name DisplayVersion) -ne $version) {
+            throw 'Locked upgrade did not abort and preserve registration'
+          }
+          foreach ($file in $before) {
+            if ((Get-FileHash -LiteralPath $file.Path).Hash -ne $file.Hash) { throw "Rollback failed: $($file.Path)" }
+          }
+          $uninstall = Start-Process "$app\Uninstall Devtonic.exe" -ArgumentList '/S /currentuser' -Wait -PassThru
+          if ($uninstall.ExitCode -ne 0 -or (Test-Path -LiteralPath $archive) -or (Test-Path -LiteralPath $install) -or
+              (Test-Path -LiteralPath $remove) -or (Get-Content -LiteralPath $note -Raw) -cne 'keep me') {
+            throw 'Uninstaller did not preserve unrelated content'
+          }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: installers-${{ matrix.target }}

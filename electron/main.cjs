@@ -1,4 +1,10 @@
 const { app, BrowserWindow, dialog, ipcMain, shell } = require("electron");
+const { acquireUpdateLease } = require('./update-lease.cjs');
+if (!acquireUpdateLease(app)) {
+  dialog.showErrorBox('Could not start Devtonic', 'An update may be in progress. Try opening Devtonic again in a moment.');
+  return app.exit(1);
+}
+
 const path = require("path");
 const { pathToFileURL } = require('node:url');
 const { externalURL, protectNavigation } = require('./navigation.cjs');

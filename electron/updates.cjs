@@ -134,7 +134,9 @@ function prune(dir, suffix, version, startup = false) {
     if (!item.isFile()) continue;
     const [,v,type] = /^Devtonic-([\d.]+)-(.+)$/.exec(item.name) || [];
     const obsolete = type === suffix && validVersion(v) && (compare(v, version) < 0 || (startup && v === version));
-    if (obsolete || (startup && /^download-[0-9a-f-]{36}\.part$/.test(item.name))) {
+    const attempt = /^attempted-([\d.]+)$/.exec(item.name)?.[1];
+    const resolved = validVersion(attempt) && compare(attempt, version) <= 0;
+    if (obsolete || resolved || (startup && /^download-[0-9a-f-]{36}\.part$/.test(item.name))) {
       const file = path.join(dir, item.name);
       if (entry(file)) fs.unlinkSync(file);
     }
@@ -220,7 +222,7 @@ function createUpdates(app, { platform = process.platform, arch = process.arch, 
   function showReady(version) {
     show('ready', state.enabled ? 'Ready to install when you quit.' : 'Enable automatic updates to install on quit.', version, 100);
   }
-  async function check(signal) {
+  async function check(signal, retry) {
     const chunks = [];
     const deadline = ms => AbortSignal.any([signal, timers.timeout(ms)]);
     const { release } = await receive(request, feed, 64 * 1024, deadline(30000), chunk => chunks.push(chunk));
@@ -237,6 +239,10 @@ function createUpdates(app, { platform = process.platform, arch = process.arch, 
       return show('current', 'Devtonic is up to date.');
     }
     if (ready && ready.version !== version) ready = null;
+    if (!retry && entry(path.join(dir, `attempted-${version}`))) {
+      ready = null;
+      return show('error', `Devtonic ${version} didn’t finish installing. Choose Check now to retry.`);
+    }
     update.file = path.join(dir, update.name);
     show('downloading', `Downloading Devtonic ${version}…`, version);
     if (!await cached(update, signal)) {
@@ -247,11 +253,11 @@ function createUpdates(app, { platform = process.platform, arch = process.arch, 
     if (state.enabled) ready = update;
     showReady(version);
   }
-  function start() {
+  function start(retry = false) {
     if (active || stopped) return;
     const controller = active = new AbortController();
     show('checking', 'Checking for updates…');
-    check(controller.signal).catch(error => {
+    check(controller.signal, retry).catch(error => {
       if (controller.signal.aborted) return;
       if (error instanceof InvalidUpdate) ready = null;
       if (ready) showReady(ready.version);
@@ -260,7 +266,7 @@ function createUpdates(app, { platform = process.platform, arch = process.arch, 
   }
   function action(value) {
     if (!stopped && disabled) {
-      if (value === 'check') start();
+      if (value === 'check') start(true);
       if (value === 'enable' || value === 'disable') {
         active?.abort();
         active = ready = null;
@@ -275,7 +281,7 @@ function createUpdates(app, { platform = process.platform, arch = process.arch, 
           } else {
             if (off) fs.unlinkSync(disabled);
             state.enabled = true;
-            start();
+            start(true);
           }
         } catch { show('error', 'Updates paused for this session. Could not save this preference.'); }
       }
@@ -291,6 +297,9 @@ function createUpdates(app, { platform = process.platform, arch = process.arch, 
     try {
       if (!entry(disabled) && verifiedAtQuit(ready)) {
         const { file, sha256, version, feed } = ready;
+        // The installer outlives us. If we launch the old version again, show
+        // a retry instead of repeatedly prompting at every shutdown.
+        fs.writeFileSync(path.join(dir, `attempted-${version}`), '', { flag:'wx', mode:0o600 });
         handoff({ file, sha256, version, current, feed });
       }
     } catch { /* A failed verification or OS handoff must never prevent quitting. */ }

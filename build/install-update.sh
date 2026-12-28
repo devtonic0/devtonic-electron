@@ -23,6 +23,10 @@ case "$(uname -s)" in
         actual=$(sha256sum < "$file")
         [ "${actual%% *}" = "$expected" ] || exit 1
         [ "$resources" = '/opt/Devtonic/resources' ] || exit 1
+        # dpkg replaces files in place, not this directory. The shell owns the
+        # lease across the authorization prompt even if pkexec closes its copy.
+        exec 9< "$resources"
+        /usr/bin/flock -xn 9 || exit 1
         [ "$(dpkg-deb -f "$file" Package)" = 'devtonic' ] || exit 1
         [ "$(dpkg-deb -f "$file" Architecture)" = amd64 ] || exit 1
         old=$(dpkg-query -W -f='${Version}' devtonic)
@@ -30,6 +34,7 @@ case "$(uname -s)" in
         # The system prompts for authorization. Only the signed envelope and bytes
         # cross into the fixed, root-owned verifier, never a user-writable path.
         { printf '%s\n' "$5"; cat "$file"; } | /usr/bin/pkexec --disable-internal-agent "$resources/install-deb"
+        exec 9<&-
         ;;
     Darwin)
         current=${4:?missing current version}
@@ -50,6 +55,7 @@ case "$(uname -s)" in
         installed() { bundle "$app" && [ "$(info "$app" CFBundleShortVersionString)" = "$current" ]; }
         installed || exit 1
         exec 3< "$app/Contents/Info.plist"
+        "$helper" --exclusive <&3
         stage=$(mktemp -d "${app%/*}/.devtonic-upgrade.XXXXXXXX")
         cd "$stage"
         mount=$stage/volume
@@ -78,7 +84,10 @@ case "$(uname -s)" in
         [ . -ef "$stage" ] || exit 1
         hdiutil detach "$mount" -quiet
         bundle ./new.app && installed || exit 1
-        # Keep this shell alive to clean up the exchanged bundle on success.
+        # The exchange changes the inode at the installed path. Keep both
+        # leases in the shell through the swap and cleanup of the old bundle.
+        exec 4< ./new.app/Contents/Info.plist
+        "$helper" --exclusive <&4
         "$helper" "$app" ./new.app <&3
         ;;
     *) exit 1;;

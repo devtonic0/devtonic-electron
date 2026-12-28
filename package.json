@@ -62,6 +62,7 @@
   "build": {
     "appId": "com.devtonic.missioncontrol",
     "productName": "Devtonic",
+    "afterPack": "./scripts/windows-files.cjs",
     "extraResources": [
       { "from": "build/install-update.sh", "to": "install-update.sh" },
       { "from": "build/install-update.ps1", "to": "install-update.ps1" }
@@ -113,6 +114,8 @@
       "hardenedRuntime": false
     },
     "nsis": {
+      "guid": "d8cdfc2e-b788-550c-9153-f792945e1349",
+      "packElevateHelper": false,
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "perMachine": false,

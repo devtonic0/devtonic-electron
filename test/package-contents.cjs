@@ -8,7 +8,7 @@ assert.ok(archives.length, 'Missing packaged desktop application');
 for (const archive of archives) {
   const files = listPackage(archive).map(file => file.replaceAll('\\', '/'));
   for (const name of ['electron/main.cjs','electron/runtime.cjs','electron/chat-interrupt.cjs','electron/git-review.cjs',
-    'electron/updates.cjs','electron/update-install.cjs','src/review-policy.mjs','src/secret-requests.mjs',
+    'electron/updates.cjs','electron/update-install.cjs','electron/update-lease.cjs','src/review-policy.mjs','src/secret-requests.mjs',
     'src/runtime-paths.mjs','dist/index.html','assets/icon.png']) {
     assert.ok(files.includes('/' + name), `Missing ${name}`);
   }

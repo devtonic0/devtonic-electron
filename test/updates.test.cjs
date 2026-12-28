@@ -290,6 +290,31 @@ test('never follows a cache or installer symlink, even when swapped after verifi
   assert.deepEqual(fs.readFileSync(outside), bytes);
 });
 
+test('an unsuccessful handoff requires an explicit retry, not a new prompt on every quit', async t => {
+  const dir = profile(t);
+  const first = setup(t, {dir});
+  await first.wait();
+  first.quit();
+  assert.equal(first.installs.length, 1);
+  const second = setup(t, {dir});
+  assert.equal((await second.wait()).phase, 'error');
+  assert.match(second.status().message, /Check now/);
+  second.clock.tick();
+  await second.wait();
+  second.quit();
+  assert.equal(second.installs.length, 0);
+  const third = setup(t, {dir});
+  await third.wait();
+  third.action('check');
+  assert.equal((await third.wait()).phase, 'ready');
+  third.quit();
+  assert.equal(third.installs.length, 1);
+  const upgraded = setup(t, {dir, build:version});
+  assert.equal((await upgraded.wait()).phase, 'current');
+  assert.deepEqual(fs.readdirSync(path.join(dir, 'updates')), []);
+  upgraded.quit();
+});
+
 test('main only accepts a single action from the local main frame and skips handoff on restart', async () => {
   const file = require.resolve('../electron/main.cjs');
   const boot = compileFunction(fs.readFileSync(file, 'utf8'), ['require', '__dirname']);

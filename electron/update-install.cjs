@@ -2,19 +2,47 @@
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
-const { createHash, randomUUID } = require('node:crypto');
+const { createHash } = require('node:crypto');
 
 function matches(file, digest) {
   const stat = fs.lstatSync(file);
   if (!stat.isFile() || stat.nlink !== 1 || stat.size > 512 * 1024 * 1024) return false;
+  const fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0));
+  try {
+    return verifiedFile(fd, file, digest);
+  } finally { fs.closeSync(fd); }
+}
+
+function verifiedFile(fd, file, digest) {
+  const stat = fs.fstatSync(fd);
+  if (!stat.isFile() || stat.nlink !== 1 || stat.size > 512 * 1024 * 1024) return false;
   const hash = createHash('sha256');
   const chunk = Buffer.allocUnsafe(1024 * 1024);
-  const fd = fs.openSync(file, 'r');
-  try {
-    let bytes;
-    while ((bytes = fs.readSync(fd, chunk, 0, chunk.length, null))) hash.update(chunk.subarray(0, bytes));
-    return hash.digest('hex') === digest;
-  } finally { fs.closeSync(fd); }
+  for (let offset = 0; offset < stat.size;) {
+    const n = fs.readSync(fd, chunk, 0, Math.min(chunk.length, stat.size - offset), offset);
+    if (!n) return false;
+    hash.update(chunk.subarray(0, n));
+    offset += n;
+  }
+  const named = fs.lstatSync(file);
+  return named.dev === stat.dev && named.ino === stat.ino && named.size === stat.size &&
+    named.ctimeMs === stat.ctimeMs && hash.digest('hex') === digest;
+}
+
+function safeDirectory(dir) {
+  const uid = process.getuid();
+  let privateTree = false;
+  let current = '/';
+  for (const part of dir.split('/').filter(Boolean)) {
+    current = path.join(current, part);
+    const { uid:owner, mode } = fs.lstatSync(current);
+    if (owner !== uid && owner !== 0) return false;
+    // A sticky ancestor (e.g. /tmp) protects an owned child. Don't stage
+    // directly in a shared directory, even if it has the sticky bit.
+    if ((mode & 0o022) && (current === dir || (!privateTree && !(mode & 0o1000)))) return false;
+    if (!(mode & 0o011)) privateTree = true;
+  }
+  return current === dir;
 }
 
 function captureImage(image) {
@@ -29,21 +57,31 @@ function replaceImage({ file, sha256 }, { image, executable, appDir, original })
   if (!original || captureImage(image) !== original || !appDir || !path.isAbsolute(appDir) || executable !== path.join(appDir, 'devtonic') ||
       !path.isAbsolute(image) || !image.endsWith('.AppImage') || fs.realpathSync(image) !== image) return false;
   const stat = fs.lstatSync(image);
-  if (!stat.isFile() || stat.uid !== process.getuid() || stat.nlink !== 1) return false;
+  const dir = path.dirname(image);
+  if (!stat.isFile() || stat.uid !== process.getuid() || stat.nlink !== 1 || !safeDirectory(dir)) return false;
   const header = Buffer.alloc(11);
   const fd = fs.openSync(image, 'r');
   try { fs.readSync(fd, header, 0, header.length, 0); } finally { fs.closeSync(fd); }
   if (header.readUInt32BE(0) !== 0x7f454c46 || header.readUIntBE(8, 3) !== 0x414902) return false;
   // Copy to the same filesystem first. Failed copies cannot damage the old app.
-  const next = path.join(path.dirname(image), `.devtonic-${randomUUID()}.tmp`);
-  fs.copyFileSync(file, next, fs.constants.COPYFILE_EXCL);
+  const stage = fs.mkdtempSync(path.join(dir, '.devtonic-'));
+  const next = path.join(stage, 'update');
   try {
-    if (!matches(next, sha256)) return false;
-    fs.chmodSync(next, 0o755);
-    if (captureImage(image) !== original) return false;
-    fs.renameSync(next, image);
-    return true;
-  } finally { fs.rmSync(next, { force: true }); }
+    if (!matches(file, sha256)) return false;
+    fs.copyFileSync(file, next, fs.constants.COPYFILE_EXCL);
+    const fd = fs.openSync(next, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+    try {
+      if (!verifiedFile(fd, next, sha256)) return false;
+      fs.fchmodSync(fd, 0o755);
+      fs.fsyncSync(fd);
+      if (captureImage(image) !== original || !safeDirectory(dir)) return false;
+      fs.renameSync(next, image);
+      return true;
+    } finally { fs.closeSync(fd); }
+  } finally {
+    fs.rmSync(next, { force: true });
+    fs.rmdirSync(stage);
+  }
 }
 
 function handoff(update, location = {
@@ -63,10 +101,11 @@ function handoff(update, location = {
       '-File', path.win32.join(resources, 'install-update.ps1')] : [path.join(resources, 'install-update.sh')];
     args.push(String(process.pid), file, sha256, update.current);
     if (platform === 'linux') args.push(update.feed);
-    const env = { ...process.env };
-    for (const key of Object.keys(env)) {
-      if (/^(PSModulePath|BASH_ENV|ENV|NODE_OPTIONS|LD_PRELOAD|LD_LIBRARY_PATH|PERL5OPT|PERL5LIB)$/i.test(key)) delete env[key];
-    }
+    const keep = new Set(('HOME USER LOGNAME USERPROFILE HOMEDRIVE HOMEPATH USERNAME SYSTEMROOT SYSTEMDRIVE WINDIR ' +
+      'COMSPEC PROGRAMDATA PROGRAMFILES PROGRAMFILES(X86) PROGRAMW6432 APPDATA LOCALAPPDATA TEMP TMP TMPDIR ' +
+      'LANG LC_ALL DISPLAY WAYLAND_DISPLAY XAUTHORITY XDG_RUNTIME_DIR DBUS_SESSION_BUS_ADDRESS').split(' '));
+    const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => keep.has(key.toUpperCase())));
+    env.PATH = win ? `${systemRoot}\\System32;${systemRoot}` : '/usr/bin:/bin:/usr/sbin:/sbin';
     const child = run(exe, args, { detached: true, stdio: 'ignore', windowsHide: true, cwd: path.dirname(file), env });
     child.on('error', () => {}); // A blocked installer leaves the current app intact.
     child.unref();
