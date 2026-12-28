@@ -42,6 +42,7 @@ import { notify, notifyImportantEmails } from "./notify.js";
 import { createWorkerInbox } from "./worker-inbox.mjs";
 import { bus, projectRoot, setProject, loadSettings, saveSettings } from "./store.js";
 import Navigation, { PanelLabel } from './Navigation.jsx';
+import { UpdateProvider } from './AppUpdates.jsx';
 
 const { ipcRenderer } = window.require("electron");
 
@@ -372,7 +373,7 @@ export default function App() {
     setActive(visible);
   }
 
-  return (
+  return <UpdateProvider settingsOpen={active.includes('settings')}>
     <div className="studio">
       <Navigation tabs={TABS} open={openTab} drag={dragModule} project={proj} active={active} busy={busy}
         count={notionCount + gmailCount} theme={theme} toggleTheme={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
@@ -426,5 +427,5 @@ export default function App() {
       </div>
       </main>
     </div>
-  );
+  </UpdateProvider>;
 }

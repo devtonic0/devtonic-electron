@@ -26,6 +26,12 @@ git('add','color.js'); git('commit','-qm','fixture');
 const source = process.env.DEVTONIC_TEST_ASAR || path.resolve(__dirname, '..');
 const review = require(path.join(source,'electron/git-review.cjs')).createReviews(path.join(home,'reviews'));
 ipcMain.handle('git-review', (_event, payload) => review(payload));
+// Keep network and installer launches out of the renderer smoke. Exercise the
+// actual host preference toggle and signed-manifest rejection in an isolated home.
+const updates = require(path.join(source,'electron/updates.cjs')).createUpdates({
+  isPackaged:true, getVersion:() => '1.1.4', getPath:() => home,
+}, {fetch:async () => Response.json({}), handoff:() => assert.fail('Invalid installer')});
+ipcMain.handle('app-updates', (_event, action) => updates.action(action));
 const settings = path.join(home, '.hermes-mission-control.json');
 fs.writeFileSync(settings, JSON.stringify({setupDone:true,lastProject:root,chatSessionsByProject:{[root]:['Original','Other']}}));
 fs.writeFileSync(path.join(bin,'hermes'), `#!/usr/bin/env node
@@ -400,6 +406,15 @@ async function check() {
   await reopenUsage(); // Read saved prices, not just the current component's state.
   assert.equal(await js(spend), '≈$4.00');
   assert.equal(await js(equivalent), '≈$8.00');
+  await click('[data-panel=settings]');
+  await until(`document.querySelector('.app-updates')?.innerText.includes('1.1.4')`, 'installed version');
+  await click('.app-updates [role=switch]');
+  await until(`document.querySelector('.app-updates [role=switch]')?.getAttribute('aria-checked') === 'false'`, 'disable updates');
+  await click('.app-updates .tb-btn');
+  await until(`!!document.querySelector('.update-status[data-phase=error]')`, 'reject unsigned release');
+  assert.equal(updates.action('status').enabled, false);
+  await shot('updates');
+  updates.quit();
   assert.deepEqual(errors,[]);
   console.log('PASS: in-flight chat move, drafts, hidden reply, links, undo, reorder, sidebar split/cancel/merge, pane drag, Ctrl+K, maximize, reset, restart, live edits, collapsed activity, saved turn and worker diffs, file selection, pagination, queue, interrupt and resume');
 }

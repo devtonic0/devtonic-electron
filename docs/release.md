@@ -1,4 +1,6 @@
-## Devtonic 1.1.3
+## Devtonic Desktop
+
+Open **Settings → App updates** to check for a new release, view the installed version or opt out. Updates download in the background, verify against a signed manifest, and install on normal quit. Linux DEB upgrades require system authorization. Earlier versions without the updater need this one manual installation.
 
 The desktop workspace brings chat, the editor, Git and project tools together. First launch offers a verified Hermes installation or a local workspace without AI.
 

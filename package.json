@@ -1,6 +1,6 @@
 {
   "name": "devtonic-electron",
-  "version": "1.1.3",
+  "version": "1.1.4",
   "description": "Desktop workspace for Hermes Agent: AI coding chat, project maps, tasks, terminal and Git.",
   "main": "electron/main.cjs",
   "scripts": {
@@ -13,7 +13,7 @@
     "test:desktop": "npm run build && electron test/workspace.electron.cjs && electron test/setup.electron.cjs",
     "dist:linux": "npm run dist -- --linux deb AppImage --x64",
     "dist:windows": "npm run dist -- --win nsis --x64",
-    "dist:mac": "npm run dist -- --mac dmg --x64 --arm64"
+    "dist:mac": "xcrun clang -Os -arch x86_64 -arch arm64 -mmacosx-version-min=11.0 build/install-update-mac.c -o build/install-update-mac && npm run dist -- --mac dmg --x64 --arm64"
   },
   "dependencies": {
     "@codemirror/autocomplete": "^6.20.3",
@@ -62,6 +62,10 @@
   "build": {
     "appId": "com.devtonic.missioncontrol",
     "productName": "Devtonic",
+    "extraResources": [
+      { "from": "build/install-update.sh", "to": "install-update.sh" },
+      { "from": "build/install-update.ps1", "to": "install-update.ps1" }
+    ],
     "files": [
       "dist/**",
       "electron/*.cjs",
@@ -75,6 +79,7 @@
       "!**/.hermes/**"
     ],
     "linux": {
+      "extraResources": [{ "from": "build/install-deb", "to": "install-deb" }],
       "target": [
         "AppImage",
         "deb"
@@ -86,6 +91,7 @@
       "executableName": "devtonic"
     },
     "deb": {
+      "depends": ["libgtk-3-0", "libnotify4", "libnss3", "libxss1", "libxtst6", "xdg-utils", "libatspi2.0-0", "libuuid1", "libsecret-1-0", "python3-cryptography", "pkexec"],
       "packageName": "devtonic"
     },
     "win": {
@@ -96,6 +102,7 @@
       "artifactName": "Devtonic-${version}-Windows-${arch}-Setup.${ext}"
     },
     "mac": {
+      "extraResources": [{ "from": "build/install-update-mac", "to": "install-update-mac" }],
       "target": [
         "dmg"
       ],

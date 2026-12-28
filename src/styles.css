@@ -689,10 +689,16 @@ webview { flex: 1; background: white; }
 .task-row.live > .task-name { flex: 1; }
 
 /* settings */
+.settings-scroll { container: settings / inline-size; overflow-wrap: anywhere; }
 .set-row { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
 .set-label { font-size: 12px; color: var(--text); min-width: 220px; }
 .set-row input[type="range"] { flex: 1; accent-color: var(--accent); }
 .set-val { font-family: var(--mono); font-size: 12px; color: var(--accent); width: 70px; }
+@container settings (max-width: 450px) {
+  .set-row { flex-wrap: wrap; row-gap: 4px; }
+  .set-label { flex-basis: 100%; min-width: 0; }
+  .set-row input[type="range"] { min-width: 0; }
+}
 
 /* help */
 .help-sec { border: 1px solid var(--border); border-radius: 10px; margin-bottom: 6px; overflow: hidden; }
