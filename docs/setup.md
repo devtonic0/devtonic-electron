@@ -52,4 +52,8 @@ npm run app
 
 ## Upgrade or uninstall
 
+Packaged versions from 1.1.4 download the matching update from GitHub Releases in the background. Open **Settings → App updates** to see the installed version, run a check or turn off automatic downloads and installation. Turning it off cancels a pending install. A manual check may still download an update but will not install it until you re-enable automatic updates. No provider account or GitHub login is needed. Source checkouts do not self-update.
+
+**Update ready** means the signed release manifest, platform and installer hash have been verified. Save and quit normally; a settings restart is not a quit. On Debian/Ubuntu, approve the system package prompt if you want to proceed. Windows uses Setup; the Mac app must be in a writable Applications folder. Keep portable Linux builds in a user-owned `.AppImage` file. If the OS blocks installation, the machine lacks a graphical authorization agent, or an installation is read-only, install manually from [Releases](https://github.com/devtonic0/devtonic-electron/releases/latest). Check the installed version in Settings after reopening.
+
 Close running work first. Install a newer package over the same app; for an AppImage, replace the executable. Uninstall via Windows Apps, remove the Mac app from Applications, remove the Debian `devtonic` package, or remove the AppImage. This does not delete Hermes, project files, secrets, application settings or history. Back up what you need before following upstream removal instructions. Do not remove a shared Hermes profile just to reset the GUI.

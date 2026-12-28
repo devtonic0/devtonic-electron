@@ -1,6 +1,16 @@
 const { app, BrowserWindow, dialog, ipcMain, shell } = require("electron");
+const { acquireUpdateLease } = require('./update-lease.cjs');
+if (!acquireUpdateLease(app)) {
+  dialog.showErrorBox('Could not start Devtonic', 'An update may be in progress. Try opening Devtonic again in a moment.');
+  return app.exit(1);
+}
+
 const path = require("path");
+const { pathToFileURL } = require('node:url');
 const { externalURL, protectNavigation } = require('./navigation.cjs');
+const { createUpdates } = require('./updates.cjs');
+const renderer = path.join(__dirname, '..', 'dist', 'index.html');
+const rendererURL = pathToFileURL(renderer).href;
 
 async function openExternal(value) {
   const url = externalURL(value);
@@ -15,7 +25,7 @@ async function openExternal(value) {
 }
 
 const { registerRuntime } = require('./runtime.cjs');
-let win;
+let win, updates, restarting = false;
 registerRuntime(ipcMain, () => win);
 const review = require('./git-review.cjs').createReviews();
 ipcMain.handle('git-review', (event, payload) => {
@@ -49,7 +59,7 @@ function createWindow() {
       webSecurity: true, contextIsolation: true, sandbox: true, webviewTag: false });
   });
   win.webContents.on('did-attach-webview', (_, guest) => protectNavigation(guest, openExternal));
-  win.loadFile(path.join(__dirname, "..", "dist", "index.html"));
+  win.loadFile(renderer);
   win.on("closed", () => (win = null));
 }
 
@@ -67,9 +77,22 @@ ipcMain.handle("pick-file", async (_e, filters) => {
 
 ipcMain.handle("open-external", (_e, url) => openExternal(url));
 
+function trustedMain(event) {
+  const main = win?.webContents;
+  return main && event.sender === main && event.senderFrame && event.senderFrame === main.mainFrame &&
+    event.senderFrame.url.split('#')[0] === rendererURL;
+}
+
+ipcMain.handle('app-updates', (event, ...args) => {
+  if (!trustedMain(event) || args.length !== 1 || !['status','check','enable','disable'].includes(args[0])) return null;
+  return updates.action(args[0]);
+});
+
 // Restart the whole Devtonic process. Used after config/secrets changes that
 // need a fresh boot (env vars re-read, config.yaml re-parsed, panels re-init).
-ipcMain.handle("app-restart", () => {
+ipcMain.handle("app-restart", event => {
+  if (!trustedMain(event)) return null;
+  restarting = true;
   app.relaunch();
   app.exit(0);
 });
@@ -84,7 +107,11 @@ if (!gotLock) {
       win.focus();
     }
   });
-  app.whenReady().then(createWindow);
+  app.whenReady().then(() => {
+    updates = createUpdates(app);
+    createWindow();
+  });
+  app.once('will-quit', () => { if (!restarting) updates?.quit(); });
 }
 
 app.on("window-all-closed", () => app.quit());

@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { bus, loadSettings, saveSettings } from "../store.js";
+import { UpdateSettings } from '../AppUpdates.jsx';
 
 // App settings: UI scale (true zoom), theme, behavior toggles, resets.
 const { webFrame } = window.require("electron");
@@ -20,7 +21,8 @@ export default function Settings() {
 
   return (
     <div className="panel-body">
-      <div className="usage-scroll">
+      <div className="usage-scroll settings-scroll">
+        <UpdateSettings />
         <div className="git-section">interface</div>
         <div className="set-row">
           <span className="set-label">UI scale</span>
@@ -52,7 +54,7 @@ export default function Settings() {
 
         <div className="git-section">about</div>
         <div className="cfg-hint">
-          Devtonic v1.0.0 — AI mission control, powered by Hermes.<br />
+          Devtonic — AI mission control, powered by Hermes.<br />
           Config file: <code>~/.hermes-mission-control.json</code> · Per-project state: <code>&lt;project&gt;/devtonic.config.json</code>
         </div>
       </div>

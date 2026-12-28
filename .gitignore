@@ -1,6 +1,7 @@
 node_modules/
 dist/
 release/
+build/install-update-mac
 coverage/
 *.log
 ._*

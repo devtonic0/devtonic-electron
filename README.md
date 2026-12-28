@@ -6,7 +6,9 @@ An Electron workspace for working with [Hermes Agent](https://github.com/NousRes
 
 ## Get started
 
-For a packaged build, check [Releases](https://github.com/devtonic0/devtonic-electron/releases) for your platform. If no compatible build is available, run from source. See [Setup](docs/setup.md) for Windows, macOS and Linux requirements, signing status and first launch.
+Download the [latest installer](https://github.com/devtonic0/devtonic-electron/releases/latest) for your platform. See [Setup](docs/setup.md) for Windows, macOS and Linux requirements, signing status and first launch.
+
+**Settings → App updates** shows the installed version, **Check now** and the automatic update switch. From 1.1.4, packaged apps check GitHub at launch and every six hours, download a verified newer installer and apply it when you quit normally. Save your work, quit and wait for the installation to finish before reopening. Debian packages need system authorization. A check never restarts your workspace or updates your separate Hermes installation. Older versions need one manual upgrade.
 
 From a checkout with Node 22.12+ and npm (use the version in `.nvmrc`):
 

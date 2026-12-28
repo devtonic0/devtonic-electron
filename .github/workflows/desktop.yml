@@ -3,7 +3,6 @@ on:
   pull_request:
   push:
     branches: [main]
-    tags: ['v*']
   workflow_dispatch:
 
 permissions:
@@ -25,6 +24,8 @@ jobs:
       - run: npx --no-install install-electron
       - run: npm audit --omit=dev --audit-level=high
       - run: npm test
+      - run: sudo apt-get install -y --no-install-recommends python3-cryptography
+      - run: node --test scripts/release.test.cjs scripts/install-deb.test.cjs
       - run: npm run build
       - name: Verify first launch and worker delivery in isolated Electron windows
         run: |
@@ -52,7 +53,6 @@ jobs:
       - run: node test/installer-smoke.cjs
 
   package:
-    if: github.event_name != 'pull_request'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 35
     strategy:
@@ -68,6 +68,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -75,8 +76,125 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx --no-install install-electron
+      - run: node scripts/release.cjs stamp
       - run: npm run dist:${{ matrix.target }}
       - run: node test/package-contents.cjs
+      - name: Exercise the installed Mac updater in a disposable Applications directory
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          app="$RUNNER_TEMP/Applications/Devtonic.app"
+          mkdir -p "$RUNNER_TEMP/Applications"
+          ditto 'release/mac-arm64/Devtonic.app' "$app"
+          touch "$app/old-build"
+          dmg=("$PWD"/release/Devtonic-*-macOS-arm64.dmg)
+          digest=$(shasum -a 256 < "${dmg[0]}")
+          version=$(node -p 'require("./package.json").version')
+          exec 9< "$app/Contents/Info.plist"
+          "$app/Contents/Resources/install-update-mac" --shared <&9
+          if /bin/sh "$app/Contents/Resources/install-update.sh" 2147483647 "${dmg[0]}" "${digest%% *}" "$version"; then
+            echo 'Replaced a running copy'; exit 1
+          fi
+          test -e "$app/old-build"
+          exec 9<&-
+          /bin/sh "$app/Contents/Resources/install-update.sh" 2147483647 "${dmg[0]}" "${digest%% *}" "$version"
+          test ! -e "$app/old-build"
+          test -x "$app/Contents/MacOS/Devtonic"
+      - name: Exercise NSIS and the installed Windows updater
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $app = Join-Path $env:RUNNER_TEMP 'Installed Devtonic'
+          $exe = (Get-Item 'release/Devtonic-*-Setup.exe').FullName
+          $setup = Start-Process $exe -ArgumentList ('/S /currentuser /D=' + $app) -PassThru -Wait
+          if ($setup.ExitCode -ne 0) { throw 'Install failed' }
+          $helper = Join-Path $app 'resources/install-update.ps1'
+          $hash = (Get-FileHash -Algorithm SHA256 $exe).Hash.ToLowerInvariant()
+          $pkg = Get-Content -Raw package.json | ConvertFrom-Json
+          $version = $pkg.version
+          $guid = $pkg.build.nsis.guid
+          $install = "HKCU:\Software\$guid"
+          $remove = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\$guid"
+          $archive = "$app\resources\app.asar"
+          $original = (Get-FileHash -LiteralPath $archive).Hash
+          $note = "$app\resources\my project.txt"
+          Remove-Item -LiteralPath $archive
+          Remove-Item Env:PSModulePath -ErrorAction SilentlyContinue
+          $PSNativeCommandUseErrorActionPreference = $false
+          function Expect-Refusal($reason) {
+            powershell.exe -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File $helper 2147483647 $exe $hash $version
+            if ($LASTEXITCODE -ne 1 -or (Test-Path -LiteralPath $archive) -or !(Test-Path -LiteralPath $helper)) {
+              throw "Unsafe update: $reason"
+            }
+          }
+          Set-Content -LiteralPath $note -Value 'keep me' -NoNewline
+          Expect-Refusal 'unrelated nested file'
+          # Run Setup directly (no --updated or helper). A legacy registration
+          # must not launch its uninstaller, even when /D looks correct.
+          foreach ($name in 'InventorySHA256', 'UninstallerSHA256') {
+            $saved = Get-ItemPropertyValue -LiteralPath $install -Name $name
+            try {
+              Remove-ItemProperty -LiteralPath $install -Name $name
+              $blocked = Start-Process $exe -ArgumentList ('/S /currentuser /D=' + $app) -PassThru -Wait
+              if ($blocked.ExitCode -ne 3 -or (Test-Path -LiteralPath $archive) -or
+                  !(Test-Path -LiteralPath $helper) -or (Get-ItemPropertyValue -LiteralPath $remove -Name DisplayVersion) -ne $version) {
+                throw "Setup did not refuse missing $name"
+              }
+            } finally {
+              Set-ItemProperty -LiteralPath $install -Name $name -Value $saved
+            }
+          }
+          if ((Get-Content -LiteralPath $note -Raw) -cne 'keep me') { throw 'User file changed' }
+          Remove-Item -LiteralPath $note
+          $other = Join-Path $env:RUNNER_TEMP 'Other Devtonic'
+          foreach ($case in @(
+            @{ key = $install; name = 'InstallLocation'; value = $other },
+            @{ key = $install; name = 'InventorySHA256'; value = 'wrong' },
+            @{ key = $install; name = 'UninstallerSHA256'; value = 'wrong' },
+            @{ key = $remove; name = 'UninstallString'; value = ('"' + $other + '\Uninstall Devtonic.exe" /currentuser') },
+            @{ key = $remove; name = 'UninstallString'; value = ('"' + $app + '\Uninstall Devtonic.exe" /allusers') },
+            @{ key = $remove; name = 'DisplayVersion'; value = '0.0.0' }
+          )) {
+            $old = Get-ItemPropertyValue -LiteralPath $case.key -Name $case.name
+            try {
+              Set-ItemProperty -LiteralPath $case.key -Name $case.name -Value $case.value
+              Expect-Refusal $case.name
+            } finally {
+              Set-ItemProperty -LiteralPath $case.key -Name $case.name -Value $old
+            }
+          }
+          powershell.exe -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File $helper 2147483647 $exe $hash $version
+          if ($LASTEXITCODE -ne 0 -or (Get-FileHash -LiteralPath $archive).Hash -ne $original) { throw 'Update failed' }
+          if ((Get-ItemPropertyValue -LiteralPath $install -Name InstallLocation) -ne $app -or
+              (Get-ItemPropertyValue -LiteralPath $remove -Name DisplayVersion) -ne $version) { throw 'Update lost registration' }
+          # Exercise the generated uninstaller independently of the helper's preflight.
+          Set-Content -LiteralPath $note -Value 'keep me' -NoNewline
+          # app.asar sorts after the executable and uninstaller. The old
+          # uninstaller must restore both before reporting failure to Setup.
+          $inventory = "$app\resources\windows-files.txt"
+          $before = Get-Content -LiteralPath $inventory | Where-Object { !$_.EndsWith('\') } |
+            ForEach-Object { Get-FileHash -LiteralPath (Join-Path $app $_) }
+          $lock = [IO.File]::Open($archive, 'Open', 'Read', 'None')
+          try {
+            $blocked = Start-Process $exe -ArgumentList ('/S /currentuser /D=' + $app) -PassThru -Wait
+          } finally {
+            $lock.Dispose()
+          }
+          if ($blocked.ExitCode -ne 2 -or (Test-Path -LiteralPath "$app\.devtonic-rollback") -or
+              (Get-ItemPropertyValue -LiteralPath $install -Name InstallLocation) -ne $app -or
+              (Get-ItemPropertyValue -LiteralPath $remove -Name DisplayVersion) -ne $version) {
+            throw 'Locked upgrade did not abort and preserve registration'
+          }
+          foreach ($file in $before) {
+            if ((Get-FileHash -LiteralPath $file.Path).Hash -ne $file.Hash) { throw "Rollback failed: $($file.Path)" }
+          }
+          $uninstall = Start-Process "$app\Uninstall Devtonic.exe" -ArgumentList '/S /currentuser' -Wait -PassThru
+          if ($uninstall.ExitCode -ne 0 -or (Test-Path -LiteralPath $archive) -or (Test-Path -LiteralPath $install) -or
+              (Test-Path -LiteralPath $remove) -or (Get-Content -LiteralPath $note -Raw) -cne 'keep me') {
+            throw 'Uninstaller did not preserve unrelated content'
+          }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: installers-${{ matrix.target }}
@@ -90,29 +208,29 @@ jobs:
 
   release:
     needs: [workspace, bootstrap, package]
-    if: startsWith(github.ref, 'refs/tags/v') && github.event_name == 'push'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'devtonic0/devtonic-electron'
+    environment: desktop-updates
+    concurrency: publish-desktop
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: installers-*
           merge-multiple: true
           path: installers
-      - name: Verify artifact set and publish
+      - name: Sign and verify the complete installer set before publishing
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          version=$(node -p "require('./package.json').version")
-          test "$GITHUB_REF_NAME" = "v$version"
-          cd installers
-          for suffix in Linux-amd64.deb Linux-x86_64.AppImage Windows-x64-Setup.exe macOS-x64.dmg macOS-arm64.dmg; do
-            test -s "Devtonic-$version-$suffix"
-          done
-          sha256sum Devtonic-* > SHA256SUMS
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --title "Devtonic $version" --notes-file ../docs/release.md Devtonic-* SHA256SUMS
+          DEVTONIC_UPDATE_SIGNING_KEY: ${{ secrets.DEVTONIC_UPDATE_SIGNING_KEY }}
+        run: node scripts/release.cjs publish

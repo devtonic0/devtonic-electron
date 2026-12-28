@@ -15,6 +15,7 @@ Object.assign(process.env, { HOME:home, USERPROFILE:home, HERMES_HOME:globalDir,
 app.setPath('home',home); app.setPath('userData',path.join(home,'profile'));
 const review = require('../electron/git-review.cjs').createReviews(path.join(home,'reviews'));
 ipcMain.handle('git-review', (_event, payload) => review(payload));
+ipcMain.handle('app-updates', () => ({ current: app.getVersion(), enabled: false, phase: 'unsupported' }));
 for (const dir of [nested,globalDir,bin]) fs.mkdirSync(dir,{recursive:true});
 fs.writeFileSync(settings, JSON.stringify({setupDone:true,lastProject:root}));
 fs.writeFileSync(path.join(root,'.env'), 'FIXTURE_TOKEN=root-fixture\n');

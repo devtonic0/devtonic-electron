@@ -5,6 +5,7 @@ import { Activity, Bell, Blocks, BookOpen, Boxes, CalendarDays, ChartNoAxesCombi
   PanelsTopLeft, RefreshCw, Search, Server, Settings2, SlidersHorizontal, SquareTerminal,
   ListChecks, Sun, Users, Waypoints, Workflow, X } from 'lucide-react';
 import { AgentIndicator } from './panels/Agents.jsx';
+import { UpdateIndicator } from './AppUpdates.jsx';
 import { DragDropDiv } from 'rc-dock';
 import logo from '../assets/logo-small.png';
 import { loadSettings, saveSettings, recentProjects } from './store.js';
@@ -84,7 +85,9 @@ export default function Navigation({ tabs, open, drag, project, actions, theme, 
     </button>
     <button className="find" title="Find a panel (Ctrl+K)" onClick={() => show('panels')}><Search />All panels<kbd>Ctrl K</kbd></button>
     <nav aria-label="Workspace">{Object.entries(groups).map(([group, ids]) => <section key={group}><h2>{group}</h2>{ids.map(link)}</section>)}</nav>
-    <footer>{link('alerts')}{link('settings')}
+    <footer>
+      <UpdateIndicator onOpen={() => open('settings')} />
+      {link('alerts')}{link('settings')}
       <div className="footer-row">{link('help')}<button title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`} onClick={toggleTheme}>{theme === 'dark' ? <Sun /> : <Moon />}</button></div>
     </footer>
     <dialog className="finder" ref={dialog} onClose={() => setMode('')} onClick={e => { if (e.target === e.currentTarget) dialog.current.close(); }} aria-label={projects ? 'Switch project' : 'All panels'}>

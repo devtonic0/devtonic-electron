@@ -15,6 +15,7 @@ process.env.PATH = '/usr/bin:/bin';
 app.setPath('userData', path.join(home, 'profile'));
 let win;
 registerRuntime(ipcMain, () => win);
+ipcMain.handle('app-updates', () => ({ current: app.getVersion(), enabled: false, phase: 'unsupported' }));
 const run = script => win.webContents.executeJavaScript(script);
 async function until(script) {
   for (let i = 0; i < 80; i++) {
