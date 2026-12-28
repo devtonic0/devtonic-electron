@@ -33,7 +33,8 @@ const updates = require(path.join(source,'electron/updates.cjs')).createUpdates(
 }, {fetch:async () => Response.json({}), handoff:() => assert.fail('Invalid installer')});
 ipcMain.handle('app-updates', (_event, action) => updates.action(action));
 const settings = path.join(home, '.hermes-mission-control.json');
-fs.writeFileSync(settings, JSON.stringify({setupDone:true,lastProject:root,chatSessionsByProject:{[root]:['Original','Other']}}));
+fs.writeFileSync(settings, JSON.stringify({setupDone:true,lastProject:root,chatSessionsByProject:{[root]:['Original','Other']},
+  usageRates:{[JSON.stringify(['openai-codex','gpt-demo-900k'])]:{input:2000000}}}));
 fs.writeFileSync(path.join(bin,'hermes'), `#!/usr/bin/env node
 const fs = require('fs'), dir = ${JSON.stringify(worker)};
 const send = event => console.log(JSON.stringify(event));
@@ -364,6 +365,7 @@ async function check() {
   const equivalent = `document.querySelector('.du-equivalent b').textContent`;
   const setManual = value => js(`(() => {
     const model = [...document.querySelectorAll('.du-model')].find(el => el.querySelector('strong').textContent === 'gpt-demo');
+    model.querySelector('details').open = true;
     model.querySelector('input[name=input]').value = ${JSON.stringify(value)};
     model.querySelector('form').requestSubmit();
   })()`);
@@ -386,9 +388,16 @@ async function check() {
       return response;
     };
   })()`);
+  assert.equal(await js(equivalent), '—', 'stale token count cannot become a price');
+  assert.ok(await js(`!!document.querySelector('.du-invalid-rate')`));
   await click('.du-find');
   await until(`${spend} === '≈$2.00'`, 'list price spend');
   assert.equal(await js(equivalent), '≈$4.00');
+  await click('.du-reset');
+  await until(`!document.querySelector('.du-invalid-rate') && !document.querySelector('.du-model input[name=input]').value`, 'clear stale override');
+  await setManual('2000000');
+  assert.ok(await js(`document.querySelector('.du-model details[open] input[name=input]').validity.rangeOverflow`));
+  assert.equal(await js(spend), '≈$2.00', 'reject a new token count');
   await setManual('3');
   await until(`${spend} === '≈$3.00'`, 'manual price wins');
   await click('.du-find');
@@ -404,6 +413,7 @@ async function check() {
   await until(`${spend} === '≈$4.00'`, 'new lookup after reopening');
   await js(`window.finishOldLookup()`);
   await reopenUsage(); // Read saved prices, not just the current component's state.
+  assert.equal(await js(`!!document.querySelector('.du-invalid-rate, .du-reset')`), false, 'reset survives reopening');
   assert.equal(await js(spend), '≈$4.00');
   assert.equal(await js(equivalent), '≈$8.00');
   await click('[data-panel=settings]');
