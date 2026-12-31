@@ -7,7 +7,10 @@ The desktop workspace brings chat, the editor, Git and project tools together. F
 - Queue follow-ups with Enter. To interrupt the foreground turn and run a priority prompt first, use Ctrl+Enter (⌘+Enter on Mac). The queue waits for the running turn to end. Stop pauses pending messages. Detached workers are separate.
 - Follow edits in the activity list. Open **Git diff** on a reply or worker report to inspect its saved changes by file.
 - Move a tab, a whole pane or a sidebar tool using the drop preview. You can undo a move without losing an unsent draft.
-- Open **Agents** to see running agents and workers. **Tasks** shows just the checklist for the current prompt, with animated steps that clear at the end of the turn. **Progress** keeps the project backlog.
+- Collapse **Workspace**, **Google** or **Project** independently. Open a hidden tool with Ctrl/⌘+K without changing your saved groups.
+- Scroll up in chat to pause automatic scrolling. Select **Latest** to follow replies, activity and worker reports again.
+- In **Code**, select the syntax error count to jump to an error. Press Tab to accept a local suggestion or Escape to dismiss it. Typing doesn't send a model request.
+- **Tasks** clears the current prompt's steps at the end of the turn. Verified background workers can now report their own steps separately in **Tasks** and **Workers**. **Progress** keeps the project backlog.
 - In **Usage**, choose **Find prices** to refresh public rates and recalculate locally. Manual rates take precedence over discovered prices. Subscription API equivalents are separate from spend.
 - First launch handles Windows PowerShell environments and allows more time for a newly installed Hermes launcher to respond.
 

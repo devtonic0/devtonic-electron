@@ -17,14 +17,38 @@ const icons = { chat: MessageSquare, code: FileCode2, git: GitBranch, review: Fi
   usage: Waypoints, notion: BookOpen, gmail: Mail, calendar: CalendarDays, alerts: Bell,
   settings: Settings2, help: CircleHelp };
 const groups = {
-  Workspace: ['chat', 'tasks', 'plan', 'code', 'terminal', 'git', 'servers', 'browser'],
+  Workspace: ['chat', 'tasks', 'workers', 'plan', 'code', 'terminal', 'git', 'servers', 'browser'],
+  Google: ['gmail', 'calendar'],
   Project: ['progress', 'notes', 'map', 'database'],
-  Hermes: ['config', 'usage', 'workers'],
+  Hermes: ['config', 'usage'],
 };
 
 export function PanelLabel({ id, label }) {
   const Icon = icons[id];
   return <span className="panel-label"><Icon size={16} aria-hidden />{label}</span>;
+}
+
+function SidebarGroup({ name, compact, children }) {
+  const key = `collapsedNav${name}`;
+  const [collapsed, setCollapsed] = useState(() => {
+    const saved = loadSettings()[key];
+    return typeof saved === 'boolean' ? saved : name === 'Google' || name === 'Project';
+  });
+  if (name === 'Hermes') return <section><h2>{name}</h2>{children}</section>;
+  const id = `sidebar-${name}`;
+  function toggle() {
+    saveSettings({ [key]: !collapsed });
+    setCollapsed(!collapsed);
+  }
+  return <section>
+    <h2 className="group-heading">
+      <button type="button" aria-label={name} title={`${collapsed ? 'Expand' : 'Collapse'} ${name}`}
+        aria-expanded={!collapsed} aria-controls={id} onClick={toggle}>
+        {compact ? name[0] : name}<ChevronDown aria-hidden />
+      </button>
+    </h2>
+    <div id={id} hidden={collapsed}>{children}</div>
+  </section>;
 }
 
 export default function Navigation({ tabs, open, drag, project, actions, theme, toggleTheme, count, active, busy }) {
@@ -84,7 +108,9 @@ export default function Navigation({ tabs, open, drag, project, actions, theme, 
       <FolderOpen /><span>{project.split('/').pop() || project}</span><ChevronDown />
     </button>
     <button className="find" title="Find a panel (Ctrl+K)" onClick={() => show('panels')}><Search />All panels<kbd>Ctrl K</kbd></button>
-    <nav aria-label="Workspace">{Object.entries(groups).map(([group, ids]) => <section key={group}><h2>{group}</h2>{ids.map(link)}</section>)}</nav>
+    <nav aria-label="Workspace">{Object.entries(groups).map(([group, ids]) =>
+      <SidebarGroup key={group} name={group} compact={compact}>{ids.map(link)}</SidebarGroup>
+    )}</nav>
     <footer>
       <UpdateIndicator onOpen={() => open('settings')} />
       {link('alerts')}{link('settings')}

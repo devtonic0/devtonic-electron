@@ -22,7 +22,9 @@ for (const d of [root, bin, worker]) fs.mkdirSync(d, {recursive:true});
 const git = (...args) => execFileSync('git', ['-C',root,'-c','user.name=Test','-c','user.email=test@example.org',...args]);
 git('init','-q');
 fs.writeFileSync(path.join(root,'color.js'),'original\n');
-git('add','color.js'); git('commit','-qm','fixture');
+const example = '#!/usr/bin/env python3\ngreeting_label = "Hello"\nvalue = ';
+fs.writeFileSync(path.join(root,'example'),example);
+git('add','color.js','example'); git('commit','-qm','fixture');
 const source = process.env.DEVTONIC_TEST_ASAR || path.resolve(__dirname, '..');
 const review = require(path.join(source,'electron/git-review.cjs')).createReviews(path.join(home,'reviews'));
 ipcMain.handle('git-review', (_event, payload) => review(payload));
@@ -146,6 +148,22 @@ async function check() {
   };
   await load();
   assert.deepEqual(await groups(), ['Hermes','Code,Terminal,Git']);
+  const sidebar = () => js(`Array.from(document.querySelectorAll('.rail nav [aria-expanded]'), b =>
+    [b.getAttribute('aria-label'), b.getAttribute('aria-expanded'), document.getElementById(b.getAttribute('aria-controls')).hidden])`);
+  assert.deepEqual(await sidebar(), [['Workspace','true',false], ['Google','false',true], ['Project','false',true]], 'fresh sidebar groups');
+  await shot('sidebar');
+  assert.ok(await js(`!!document.querySelector('#sidebar-Workspace .module-drag:has([data-panel=tasks]) + .module-drag [data-panel=workers]')`));
+  await click('.identity button');
+  await click('[aria-controls=sidebar-Workspace]');
+  assert.deepEqual(await js(`['.rail.compact [aria-controls=sidebar-Workspace]', '[data-panel=chat]', '.chat-input']
+    .map(s => !!document.querySelector(s).offsetWidth)`), [true, false, true], 'compact toggle hides links, not chat');
+  await click('[aria-controls=sidebar-Google]');
+  assert.deepEqual(await js(`Array.from(document.querySelectorAll('#sidebar-Google [data-panel]'),
+    b => b.offsetWidth && b.dataset.panel)`), ['gmail','calendar'], 'Google expands in compact mode');
+  await click('[aria-controls=sidebar-Project]');
+  assert.deepEqual(await sidebar(), [['Workspace','false',true], ['Google','true',false], ['Project','true',false]]);
+  await click('[aria-controls=sidebar-Workspace]');
+  await click('.identity button');
   await js(`document.querySelector('.chat-input').focus()`);
   await wc.insertText('Run the test worker'); await wait(100); await click('.composer .send-btn');
   await wait(600);
@@ -204,7 +222,11 @@ async function check() {
   await session('Other');
   await load();
   assert.deepEqual(await groups(), ['Hermes,Notes','Terminal,Code,Git']);
+  assert.deepEqual(await sidebar(), [['Workspace','true',false], ['Google','true',false], ['Project','true',false]], 'saved group choices survive reload');
   assert.doesNotMatch(await chat(), /QA-JOB/);
+  const identity = {fix_id:'QA-JOB',started_at:started,workdir:root};
+  fs.writeFileSync(path.join(worker,'tasks.json'),JSON.stringify({...identity,
+    todos:[{id:'layout',content:'Check panel layout',status:'in_progress'}]}));
   fs.writeFileSync(path.join(root,'job.js'),'workerFixtureLine\n');
   fs.writeFileSync(path.join(root,'job2.js'),'secondWorkerFile\n' + 'line\n'.repeat(350));
 
@@ -213,16 +235,48 @@ async function check() {
   await click('.agent-worker');
   await click(`${tab('tasks')} .dock-tab-close-btn`);
   await until(`document.querySelector('.worker-detail .live-patch')?.textContent.includes('secondWorkerFile')`, 'live worker changes');
+  await until(`document.querySelector('.worker-detail [data-worker-checklist]')?.textContent.includes('Check panel layout')`, 'live worker checklist');
+  await click('[data-panel=plan]');
+  await until(`document.querySelector('#plan [data-worker-checklist]')?.innerText.includes('Check panel layout')`, 'project worker checklist in Tasks');
+  assert.doesNotMatch(await js(`document.querySelector('.prompt-tasks').textContent`), /Check panel layout/);
+  await shot('worker-checklist');
+  await click(`${tab('plan')} .dock-tab-close-btn`);
   await click(`${tab('workers')} .dock-tab-close-btn`);
   git('add','job.js','job2.js'); git('commit','-qm','worker');
   fs.writeFileSync(path.join(worker,'state'),'done rc=0');
   fs.writeFileSync(path.join(worker,'worker.out'),'Worker checks passed.');
-  fs.writeFileSync(path.join(worker,'report.json'),JSON.stringify({fix_id:'QA-JOB',rc:0,ok:true,summary:'Worker checks passed.',workdir:root,started_at:started,duration_s:9}));
+  // Only the new renderer should consume the report: checklists stay in memory.
   await load();
+  fs.writeFileSync(path.join(worker,'report.json'),JSON.stringify({...identity,rc:0,ok:true,summary:'Worker checks passed.',duration_s:9,
+    todos:[{id:'layout',content:'Verified panel layout',status:'completed'}]}));
+  for (let i = 0; i < 80 && !fs.readFileSync(settings, 'utf8').includes('Worker checks passed.'); i++) await wait(80);
+  assert.ok(fs.readFileSync(settings, 'utf8').includes('Worker checks passed.'), 'background delivery');
   assert.doesNotMatch(await chat(), /Worker checks passed/);
   await session('Original');
   assert.equal((await chat()).match(/Worker checks passed/g)?.length,1);
   await shot('complete');
+  // Simulate delayed layout inside an existing message, without a new React render.
+  const bubble = `document.querySelector('.worker-message.finished .bubble')`;
+  const atEnd = `((el) => el.scrollHeight > el.clientHeight && el.scrollHeight - el.clientHeight - el.scrollTop < 2)(document.querySelector('.chat-scroll'))`;
+  await js(`${bubble}.style.minHeight = '1600px'`);
+  await until(atEnd, 'follow a growing worker message');
+  await js(`document.querySelector('.chat-scroll').scrollTop = 0`);
+  await until(`!!document.querySelector('[data-action=chat-latest]')?.offsetWidth`, 'pause on scrollback');
+  await js(`${bubble}.style.minHeight = '2100px'; new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))`);
+  assert.equal(await js(`document.querySelector('.chat-scroll').scrollTop`), 0, 'preserve scrollback');
+  // Reading the worker result must survive a late diff above the viewport.
+  const earlier = `document.querySelector('.worker-message.started .bubble')`;
+  const relativeTop = `${bubble}.querySelector('p').getBoundingClientRect().top - document.querySelector('.chat-scroll').getBoundingClientRect().top`;
+  const painted = `new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))`;
+  await js(`document.querySelector('.chat-scroll').scrollTop += (${relativeTop}) - 12; ${painted}`);
+  const beforeTop = await js(relativeTop);
+  assert.ok(Math.abs(beforeTop - 12) < 2, 'the result is at the top of the viewport');
+  await js(`${earlier}.style.minHeight = '650px'; ${painted}`);
+  assert.ok(Math.abs(await js(relativeTop) - beforeTop) < 2, 'keep the visible paragraph in place after earlier content grows');
+  await js(`${earlier}.style.removeProperty('min-height'); ${painted}`);
+  await click('[data-action=chat-latest]');
+  await until(atEnd, 'return to latest');
+  await js(`${bubble}.style.removeProperty('min-height')`);
   await drag(`${panel('chat')} .pane-grip`, panel('code'), .93, .5, 'group');
   assert.deepEqual(await groups(), ['Terminal,Code,Git','Hermes,Notes']);
   await click('[title="Undo layout change"]');
@@ -237,6 +291,7 @@ async function check() {
   assert.deepEqual(await groups(),['Hermes,Notes','Terminal,Code,Git']);
   await click('.worker-link');
   assert.equal(await js(`document.querySelector('.worker-detail-head b')?.innerText`),'QA-JOB');
+  await until(`document.querySelector('.worker-detail [data-worker-checklist]')?.innerText.includes('Verified panel layout')`, 'final worker checklist');
   await click('[title="Switch to light theme"]');
   await click('[title="Collapse sidebar"]');
   win.setSize(1100,640);
@@ -351,6 +406,29 @@ async function check() {
   await click(`${tab('schedules')} .dock-tab-close-btn`);
   await click(`${tab('tasks')} .dock-tab-close-btn`);
   await click('[data-panel=chat]');
+
+  await click('[data-panel=code]');
+  await js(`[...document.querySelectorAll('#code .ft-item')].find(el => el.textContent.trim() === 'example').click()`);
+  await until(`document.querySelector('.code-language')?.textContent.includes('Python') && !!document.querySelector('.cm-lint-marker-error') && !!document.querySelector('.code-problems:enabled')`, 'extensionless Python syntax error');
+  await click('.code-problems');
+  // A point error can put the selection directly on the line's element.
+  await until(`document.activeElement.matches('.cm-content') && document.querySelector('#code .cm-activeLine')?.textContent === 'value = ' && document.querySelector('.cm-tooltip-lint')?.innerText.includes('Line 3')`, 'jump to the broken line');
+  await wc.insertText('greet');
+  await until(`document.querySelector('.cm-tooltip-autocomplete [aria-selected=true] .cm-completionLabel')?.textContent === 'greeting_label' && getComputedStyle(document.querySelector('[aria-selected=true] .cm-completion-tab')).visibility === 'visible'`, 'local Tab prediction');
+  await shot('local-prediction');
+  await js(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Tab',code:'Tab',keyCode:9,bubbles:true,cancelable:true}))`);
+  await until(`document.querySelector('.cm-content')?.textContent.endsWith('value = greeting_label') && !document.querySelector('.cm-lint-marker-error')`, 'Tab completes and the error clears');
+  // A dark highlighter on a light canvas makes strings almost invisible.
+  const stringColor = () => js(`getComputedStyle([...document.querySelectorAll('#code .cm-line span')].find(el => el.textContent.includes('Hello'))).color`);
+  const light = await stringColor();
+  await click('[title="Switch to dark theme"]');
+  assert.notEqual(await stringColor(), light, 'syntax colors follow the workspace theme');
+  await click('[title="Switch to light theme"]');
+  assert.equal(await stringColor(), light);
+  assert.ok(await js(`!!document.querySelector('#code .dirty-dot')`), 'theme switch preserves unsaved edits');
+  await js(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'s',ctrlKey:true,bubbles:true,cancelable:true}))`);
+  await until(`!document.querySelector('#code .dirty-dot')`, 'save editor change');
+  assert.equal(fs.readFileSync(path.join(root,'example'),'utf8'),example+'greeting_label');
 
   const logs = path.join(home, '.hermes', 'logs');
   fs.mkdirSync(logs, { recursive:true });
