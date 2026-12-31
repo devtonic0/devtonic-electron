@@ -15,6 +15,7 @@ const bundle = buildSync({ stdin: { resolveDir: fileURLToPath(new URL('.', entry
   contents: readFileSync(entry, 'utf8') + `
     export { baseExtensions, EditorState, EditorStatus, nextError, inspectError, setProjectProblems };
     export { language, syntaxTreeAvailable } from '@codemirror/language';
+    export { TreeFragment } from '@lezer/common';
     export { forceLinting, forEachDiagnostic } from '@codemirror/lint';
     export { undo } from '@codemirror/commands';
     export { ViewPlugin, runScopeHandlers } from '@codemirror/view';
@@ -181,6 +182,26 @@ test('click the correct marker, then wrap to the next error without editing', as
   assert.equal(view.state.selection.main.from, first.from);
   assert.equal(hover.at(-1), first.from);
   assert.equal(view.state.doc, doc);
+});
+
+test('an edit before a partial parse does not turn its cutoff into a real syntax error', () => {
+  const { TreeFragment } = mod.exports;
+  const parser = open('long.js').state.facet(language).parser;
+  const prefix = 'const broken = ;\nfunction run() {\n' + '  work();\n'.repeat(193);
+  const source = prefix + '  work();\n'.repeat(900) + '}\nconst last = ;';
+  // Reproduce a slow first paint without depending on the runner's speed.
+  const partial = parser.startParse(source);
+  partial.stopAt(prefix.length - 1);
+  let tree;
+  do { tree = partial.advance(); } while (!tree);
+  assert.ok(tree.length < source.length);
+  const fragments = TreeFragment.applyChanges(TreeFragment.addTree(tree, [], true),
+    [{ fromA: 0, toA: 0, fromB: 0, toB: 1 }]);
+  const errors = [];
+  parser.parse(' ' + source, fragments).iterate({ enter(node) {
+    if (node.type.isError) errors.push(node.from);
+  } });
+  assert.deepEqual(errors, [source.indexOf(';') + 1, source.lastIndexOf(';') + 1]);
 });
 
 test('idle parsing finds both ends of long scripts and cancels work on edit', async () => {
