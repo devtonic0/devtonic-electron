@@ -3,8 +3,10 @@ import Markdown from '../Markdown.jsx';
 import { Activity, DiffBlock, WorkerSummary } from './Review.jsx';
 import { startTurn } from '../reviews.js';
 import { PromptQueue, usePromptQueue } from './PromptQueue.jsx';
+import { chatRowKey, useChatScroll } from './chat-scroll.mjs';
+import './chat-scroll.css';
 import { HERMES, HERMES_HOME } from '../runtime.js';
-import { ArrowUp, Check, Copy, KeyRound, MessageSquarePlus, Sparkles, Square } from 'lucide-react';
+import { ArrowDown, ArrowUp, Check, Copy, KeyRound, MessageSquarePlus, Sparkles, Square } from 'lucide-react';
 import { projectRoot, chatContext, appendChatMessage, bus,
   sessionsForProject, activeSessionForProject, setProjectSessions,
   historyForProject, chatHistoryKey } from "../store.js";
@@ -67,6 +69,18 @@ ${lines.join("\n\n")}
 `;
 }
 
+function Transcript({ scroll, children }) {
+  return <>
+    <div className="chat-scroll" ref={scroll.scrollRef} onScroll={scroll.onScroll}>
+      <div className="chat-log" ref={scroll.logRef}>{children}</div>
+    </div>
+    {scroll.away && <div className="chat-jump">
+      <button className="tb-btn" type="button" data-action="chat-latest" onClick={scroll.latest}
+        title="Jump to the latest message"><ArrowDown size={14} aria-hidden="true" /> Latest</button>
+    </div>}
+  </>;
+}
+
 export default function Chat() {
   const [sessions, setSessions] = useState(() => sessionsForProject(projectRoot));
   const [session, setSession] = useState(() => activeSessionForProject(projectRoot));
@@ -119,7 +133,7 @@ export default function Chat() {
   useEffect(() => { bus.emit('chat-busy', busy); }, [busy]);
   const [liveAct, setLiveAct] = useState(null);
   const [liveDiff, setLiveDiff] = useState(null); // live-updating diff during turn
-  const scrollRef = useRef(null);
+  const scroll = useChatScroll({ scope: key, messages, busy, liveAct, liveDiff });
   const stopRef = useRef(null);
   const [lastRouted, setLastRouted] = useState(null);
   // A prompt belongs to the launching project and conversation. A round
@@ -128,21 +142,7 @@ export default function Chat() {
   const [envPrompt, setEnvPrompt] = useState(null);
   const [requested, setRequested] = useState([]);
 
-  const follow = useRef(true);
   useEffect(() => {
-    // A result may arrive while this pane is hidden behind another tab.
-    const el = scrollRef.current;
-    const observer = new ResizeObserver(() => {
-      if (follow.current && el.clientHeight) el.scrollTop = el.scrollHeight;
-    });
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, []);
-  useEffect(() => {
-    if (follow.current) scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight });
-  }, [messages, busy, liveAct, liveDiff]);
-  useEffect(() => {
-    follow.current = true;
     setInput(drafts.current.get(chatHistoryKey(root, session)) || '');
     setCopied(null);
     setLastRouted(null);
@@ -171,7 +171,7 @@ export default function Chat() {
   });
 
   async function launchTurn(text, settle) {
-    follow.current = true;
+    scroll.latest();
     append({ who: 'user', text });
     setBusy(true);
     setRequested([]);
@@ -259,7 +259,7 @@ export default function Chat() {
         <button className="icon-action" title="New chat" onClick={newChat} disabled={busy}><MessageSquarePlus /></button>
         <span className="turn-status" role="status"><span className={`dot ${busy ? 'busy' : ''}`} />{prompts.stopping ? 'Stopping…' : busy ? 'Working…' : prompts.paused ? 'Queue paused' : 'Ready'}</span>
       </div>
-      <div className="chat-scroll" ref={scrollRef} onScroll={({ currentTarget: el }) => { if (el.clientHeight) follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60; }}>
+      <Transcript scroll={scroll}>
         {empty && <div className="welcome">
           <Sparkles size={28} /><h1>What are we building?</h1>
           <p>Ask Hermes about {root.split('/').pop() || 'this project'} or start with a suggestion.</p>
@@ -267,15 +267,15 @@ export default function Chat() {
             <button key={prompt} onClick={() => { setInput(prompt); composer.current.focus(); }}>{prompt}</button>)}
         </div>}
         {messages.map((m, i) => m.text === GREETING.text ? null : m.who === 'system'
-          ? <div key={i} className="msg-system">{m.text}</div>
-          : m.who === 'worker' ? <div key={m.id ?? i} className={`msg worker-message ${m.status}`} role="status">
+          ? <div key={chatRowKey(m)} className="msg-system">{m.text}</div>
+          : m.who === 'worker' ? <div key={chatRowKey(m)} className={`msg worker-message ${m.status}`} role="status">
               <div className="who">{m.status === 'started' ? 'Background worker' : `${m.workerId} · ${m.status}`}
                 <button className="worker-link" onClick={() => openWorker(m.workerId)}>View worker</button>
               </div>
               <Markdown className="bubble" text={m.text} />
               <WorkerSummary message={m} />
             </div>
-          : <div key={m.id ?? i} className={`msg ${m.who}`}>
+          : <div key={chatRowKey(m)} className={`msg ${m.who}`}>
               <div className="who">{m.who === 'user' ? 'You' : 'Hermes'}
                 <button className="icon-action" title="Copy message" onClick={() => {
                   window.require('electron').clipboard.writeText(m.text);
@@ -290,7 +290,7 @@ export default function Chat() {
           <div className="who">Hermes</div>
           {liveAct && <Activity act={liveAct} diff={liveDiff} />}
         </div>}
-      </div>
+      </Transcript>
       <div className="composer">
         <PromptQueue prompts={prompts} />
         <textarea ref={composer} className="chat-input" rows={2} value={input} aria-label="Message Hermes"

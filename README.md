@@ -24,6 +24,9 @@ Select a project you trust. Use an existing Hermes installation, opt in to the g
 ## Work in a project
 
 - **Arrange the workspace.** Use Ctrl/⌘+K to find a tool. Drag a tab to move one tool, the pane grip to move the group, or a sidebar item to place it. Preview a split at an edge, merge in the center, or reorder along a tab strip. Cancel with Escape or undo the move.
+- **Simplify the sidebar.** Select Workspace, Google or Project to fold just that group. Google and Project start folded. Both sidebar widths remember your choices, and the finder can still open hidden tools. [Compare the layouts](docs/images/sidebar.png).
+- **Edit locally.** Code looks at the filename and contents to identify the language, including scripts without an extension. Select the syntax error count to jump to an error. **Tab** accepts a displayed local suggestion and **Esc** dismisses it. Suggestions use the open document and its language, not a model. Run **Problems** separately for project checks.
+- **Read earlier messages.** Chat follows new replies, activity and worker reports. Scroll up to read without losing your place. Select **Latest** or scroll to the bottom to follow again.
 - **Follow a turn.** Public progress messages, tool results and file edits appear in a live activity list. Completed activity folds away; expand it again to review the steps. A worker's launch notice and final report are separate from the foreground reply.
 - **Review changes.** Expand a file summary or select **Git diff** on a reply or worker report. The review tab can show all files or filter to one. A review compares the workspace at two points in time; other edits made during that interval can appear too. **Working tree** shows current changes separately.
 - **Explore and track.** Search the import map and open files in Code. Filter or sort Progress without changing the saved order. Usage reads the selected profile's recorded activity. Secrets shows the destination before you save; saving does not resubmit a prompt.
@@ -38,7 +41,7 @@ Hermes amounts win over estimates. Subscription usage such as OpenAI Codex stays
 
 ## Follow live work in Agents
 
-Choose **Tasks** under Agents, or **View tasks** on a running plan, to focus on just this prompt. For multi-step work or a worker chain, the agent is asked to create a fresh checklist and update it as it verifies each step. Pending steps pulse, active steps spin and completed steps get a check. The list clears at the end of the turn, including after Stop. Queued prompts and background workers stay in **Agents**. The project backlog stays in **Progress**. If no checklist is reported, Tasks stays empty rather than guessing from tool calls.
+Open **Workspace → Tasks** or choose **View tasks** on a running plan. The current prompt's checklist clears when the turn ends, including after a confirmed stop. Background work appears separately. Select a run in **Workers** to inspect its reported steps. A runner that doesn't publish a checklist still shows its status; Devtonic doesn't guess steps from logs. Use **Agents** for queued prompts and **Progress** for the saved project backlog.
 
 Open **Agents** next to Hermes in the sidebar. The top card follows the current chat: the prompt, elapsed time, what Hermes is doing and which messages are waiting. A check marks a finished step, a spinning ring marks work in progress and a dotted ring marks a pending step. With a reported plan, the bar counts completed steps. Without one, the panel shows recent activity without guessing a percentage. Motion respects your system’s reduced-motion setting.
 

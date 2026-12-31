@@ -1,5 +1,7 @@
 import { HERMES_HOME } from '../runtime.js';
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { agentMonitor } from '../agent-monitor.mjs';
+import WorkerChecklist from './WorkerChecklist.jsx';
 import { bus } from "../store.js";
 import { LiveWorkerDiff, WorkerDiff } from './Review.jsx';
 import { redactSecretText } from '../secret-requests.mjs';
@@ -14,10 +16,10 @@ const ROOT = path.join(HERMES_HOME, "fix-workers");
 
 // The first open mounts the panel after the event, subsequent opens reuse it.
 let requestedWorker = null;
-export function openWorker(id) {
-  requestedWorker = id;
+export function openWorker(id, expected) {
+  requestedWorker = { id, expected };
   bus.emit('open-tab', { id: 'workers' });
-  bus.emit('select-worker', id);
+  bus.emit('select-worker', requestedWorker);
 }
 
 function readText(p, tailBytes) {
@@ -36,8 +38,21 @@ function readText(p, tailBytes) {
   } catch { return ""; }
 }
 
-function readJSON(p) {
-  try { return JSON.parse(fs.readFileSync(p, "utf8")); } catch { return null; }
+// Never keep the report's raw todos in the directory list or review props.
+function readReport(p) {
+  try {
+    const { fix_id, started_at, workdir, ok, rc, duration_s, git } = JSON.parse(fs.readFileSync(p, 'utf8'));
+    return { fix_id, started_at, workdir, ok, rc, duration_s, git };
+  } catch { return null; }
+}
+
+// A tail read and a Stop click can each race directory reuse between scans.
+function ownsRun(dir, {id, expected}, {alive}) {
+  const report = readReport(path.join(dir, 'report.json'));
+  if (alive && readText(path.join(dir, 'state')).trim() !== 'running') return false;
+  const pid = readText(path.join(dir, 'worker.pid')).trim();
+  const start = readText(path.join(dir, 'started')).trim();
+  return start === String(expected.start) && !!agentMonitor.workerDetail({id, pid, started:expected.start, alive, report}, expected);
 }
 
 // Enumerate worker state dirs and read their status without blocking.
@@ -52,8 +67,9 @@ function scanWorkers() {
     const dir = path.join(ROOT, id);
     const state = (readText(path.join(dir, "state")) || "").trim();
     const pid = (readText(path.join(dir, "worker.pid")) || "").trim();
-    const started = parseInt((readText(path.join(dir, "started")) || "0").trim(), 10) || 0;
-    const report = readJSON(path.join(dir, "report.json"));
+    const start = readText(path.join(dir, 'started')).trim();
+    const started = /^[1-9]\d*$/.test(start) ? Number(start) : 0;
+    const report = readReport(path.join(dir, "report.json"));
     // Alive check: state says running AND the pid is live.
     let alive = false;
     if (state === "running" && pid) {
@@ -72,17 +88,22 @@ function fmtAgo(epoch) {
 }
 
 // Only display this worker's own public output; stderr is diagnostic data.
-function WorkerTail({ dir, live }) {
+function WorkerTail({ dir, live, request, recheck }) {
   const [text, setText] = useState("");
   const preRef = useRef(null);
   useEffect(() => {
     const load = () => {
-      setText(redactSecretText(readText(path.join(dir, "worker.out"), 24000)));
+      const out = readText(path.join(dir, "worker.out"), 24000);
+      if (request.expected && !ownsRun(dir, request, {alive:live})) {
+        recheck();
+        return;
+      }
+      setText(redactSecretText(out));
     };
     load();
     const iv = setInterval(load, live ? 1500 : 10000);
     return () => clearInterval(iv);
-  }, [dir, live]);
+  }, [dir, live, request, recheck]);
   useEffect(() => {
     if (preRef.current) preRef.current.scrollTop = preRef.current.scrollHeight;
   }, [text]);
@@ -95,23 +116,34 @@ function WorkerTail({ dir, live }) {
 
 export default function Workers() {
   const [workers, setWorkers] = useState([]);
-  const [openId, setOpenId] = useState(requestedWorker);
-  const [, tick] = useState(0);
+  const [request, setRequest] = useState(requestedWorker);
+  // Refresh the cached row, not the linked identity. Clearing the request
+  // while waiting for completion would expose the directory's old report.
+  const refresh = useCallback(() => setWorkers(scanWorkers()), []);
 
   useEffect(() => {
-    const refresh = () => setWorkers(scanWorkers());
-    const off = bus.on('select-worker', id => { refresh(); setOpenId(id); });
+    const off = bus.on('select-worker', next => { refresh(); setRequest(next); });
     refresh();
-    const iv = setInterval(() => { refresh(); tick(x => x + 1); }, 2000);
+    const iv = setInterval(refresh, 2000);
     return () => { clearInterval(iv); off(); };
-  }, []);
+  }, [refresh]);
 
-  function kill(pid) {
-    if (!pid) return;
-    execFile("kill", ["-15", String(pid)], () => setTimeout(() => setWorkers(scanWorkers()), 600));
+  const row = workers.find(w => w.id === request?.id);
+  const run = useSyncExternalStore(agentMonitor.subscribe, () => row && agentMonitor.workerDetail(row, request.expected));
+  const selected = !request?.expected || run ? row : null;
+  // Keep the verified row selected, but never render its predecessor's report.
+  const open = request?.expected && selected?.report && selected.report.started_at !== selected.started
+    ? {...selected, report:null} : selected;
+
+  function kill() {
+    const {pid, dir} = open;
+    if (!/^[1-9]\d*$/.test(pid)) return;
+    if (request.expected && !ownsRun(dir, request, {alive:true})) {
+      refresh();
+      return;
+    }
+    execFile("kill", ["-15", String(pid)], () => setTimeout(refresh, 600));
   }
-
-  const open = workers.find(w => w.id === openId);
 
   return (
     <div className="panel-body">
@@ -130,13 +162,13 @@ export default function Workers() {
             </div>
           )}
           {workers.map(w => {
-            const ok = w.report?.ok;
-            const badge = w.alive ? "run" : w.report ? (ok ? "ok" : "fail") : "?";
+            const report = request?.expected && w.id === request.id ? open?.report : w.report;
+            const badge = w.alive ? "run" : report ? (report.ok ? "ok" : "fail") : "?";
             return (
               <button
                 key={w.id}
-                className={`worker-row ${w.id === openId ? "sel" : ""} ${w.alive ? "alive" : ""}`}
-                onClick={() => setOpenId(w.id)}
+                className={`worker-row ${w === selected ? "sel" : ""} ${w.alive ? "alive" : ""}`}
+                onClick={() => setRequest({id:w.id})}
               >
                 <span className={`worker-badge ${badge}`}>
                   {w.alive ? <span className="dot busy" /> : <span className="dot" />}
@@ -144,16 +176,17 @@ export default function Workers() {
                 </span>
                 <span className="worker-id">{w.id}</span>
                 <span className="worker-meta">
-                  {w.alive ? `running ${fmtAgo(w.started)}` : w.report ? `${w.report.duration_s}s` : w.state}
+                  {w.alive ? `running ${fmtAgo(w.started)}` : report ? `${report.duration_s}s` : w.state}
                 </span>
               </button>
             );
           })}
         </div>
         <div className="worker-detail">
-          {!open && <div className="empty-hint">select a worker to see live output + report</div>}
+          {!open && <div className="empty-hint">{request?.expected
+            ? 'This worker run is unavailable.' : 'select a worker to see live output + report'}</div>}
           {open && (
-            <>
+            <React.Fragment key={`${open.id}:${open.pid}:${open.started}:${!!request.expected}`}>
               <div className="worker-detail-head">
                 <b>{open.id}</b>
                 <span className={`worker-badge ${open.alive ? "run" : open.report?.ok ? "ok" : open.report ? "fail" : "?"}`}>
@@ -163,11 +196,12 @@ export default function Workers() {
                   <>
                     <span className="worker-meta">pid {open.pid} · {fmtAgo(open.started)}</span>
                     <button className="tb-btn" style={{ marginLeft: "auto", color: "var(--red)" }}
-                            onClick={() => kill(open.pid)}>stop</button>
+                            onClick={kill}>stop</button>
                   </>
                 )}
               </div>
 
+              {run && <WorkerChecklist run={run} />}
               {open.alive && <LiveWorkerDiff key={`${open.id}:${open.started}`} worker={open} />}
               {!open.alive && open.report && (
                 <div className="worker-report">
@@ -187,8 +221,8 @@ export default function Workers() {
               <div className="worker-report-title">
                 {open.alive ? "worker output" : "final output"}
               </div>
-              <WorkerTail key={open.dir} dir={open.dir} live={open.alive} />
-            </>
+              <WorkerTail dir={open.dir} live={open.alive} request={request} recheck={refresh} />
+            </React.Fragment>
           )}
         </div>
       </div>
